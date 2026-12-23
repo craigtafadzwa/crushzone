@@ -9,7 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "firebase": "^13.4.0",
+    "@firebase/app": "^0.16.7",
+    "@firebase/auth": "^1.13.11",
+    "@supabase/supabase-js": "^2.119.2",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

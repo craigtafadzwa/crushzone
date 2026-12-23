@@ -12,19 +12,346 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           "username",
           "usernameNormalized",
+          "photoURL",
           "updatedAt"
         ])
         && request.resource.data.username is string
         && request.resource.data.username.size() >= 3
         && request.resource.data.username.size() <= 20
         && request.resource.data.usernameNormalized is string
+        && (
+          request.resource.data.get("photoURL", null) == null
+          || (
+            request.resource.data.photoURL is string
+            && request.resource.data.photoURL.size() <= 2048
+          )
+        )
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+
+      match /following/{targetId} {
+        allow get, list: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && targetId != userId
+          && exists(/databases/$(database)/documents/users/$(targetId))
+          && existsAfter(
+            /databases/$(database)/documents/users/$(targetId)/followers/$(userId)
+          )
+          && request.resource.data.keys().hasOnly(["createdAt"])
+          && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn()
+          && request.auth.uid == userId
+          && !existsAfter(
+            /databases/$(database)/documents/users/$(targetId)/followers/$(userId)
+          );
+        allow update: if false;
+      }
+
+      match /followers/{followerId} {
+        allow get, list: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid == followerId
+          && followerId != userId
+          && exists(/databases/$(database)/documents/users/$(followerId))
+          && existsAfter(
+            /databases/$(database)/documents/users/$(followerId)/following/$(userId)
+          )
+          && request.resource.data.keys().hasOnly(["createdAt"])
+          && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn()
+          && request.auth.uid == followerId
+          && followerId != userId
+          && !existsAfter(
+            /databases/$(database)/documents/users/$(followerId)/following/$(userId)
+          );
+        allow update: if false;
+      }
+    }
+
+    match /stories/{storyId} {
+      allow get, list: if signedIn()
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          "ownerId",
+          "ownerName",
+          "ownerPhotoURL",
+          "caption",
+          "mediaType",
+          "mediaUrl",
+          "storagePath",
+          "createdAt",
+          "expiresAt"
+        ])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerName is string
+        && request.resource.data.ownerName.size() > 0
+        && request.resource.data.ownerName.size() <= 80
+        && request.resource.data.ownerPhotoURL is string
+        && request.resource.data.ownerPhotoURL.size() <= 2048
+        && request.resource.data.caption is string
+        && request.resource.data.caption.size() <= 240
+        && request.resource.data.mediaType in ["image", "video"]
+        && request.resource.data.mediaUrl is string
+        && request.resource.data.mediaUrl.matches(
+          "https://firebasestorage.googleapis.com/v0/b/.+"
+        )
+        && request.resource.data.storagePath is string
+        && request.resource.data.storagePath
+          == "stories/" + request.auth.uid + "/" + storyId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt
+          <= request.time + duration.value(25, "h");
+      allow update: if false;
+      allow delete: if signedIn()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /calls/{callId} {
+      function isCallMember(data) {
+        return signedIn()
+          && (
+            request.auth.uid == data.callerId
+            || request.auth.uid == data.calleeId
+          );
+      }
+
+      function validDescription(description, expectedType) {
+        return description is map
+          && description.keys().hasOnly(["type", "sdp"])
+          && description.type == expectedType
+          && description.sdp is string
+          && description.sdp.size() > 0
+          && description.sdp.size() <= 20000;
+      }
+
+      function validCallCandidate(candidate) {
+        return candidate is map
+          && candidate.keys().hasOnly([
+            "candidate",
+            "sdpMid",
+            "sdpMLineIndex",
+            "usernameFragment"
+          ])
+          && candidate.candidate is string
+          && candidate.candidate.size() <= 2048
+          && (
+            candidate.get("sdpMid", null) == null
+            || (
+              candidate.sdpMid is string
+              && candidate.sdpMid.size() <= 128
+            )
+          )
+          && (
+            candidate.get("sdpMLineIndex", null) == null
+            || (
+              candidate.sdpMLineIndex is int
+              && candidate.sdpMLineIndex >= 0
+            )
+          )
+          && (
+            candidate.get("usernameFragment", null) == null
+            || (
+              candidate.usernameFragment is string
+              && candidate.usernameFragment.size() <= 256
+            )
+          );
+      }
+
+      allow get, list: if isCallMember(resource.data);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          "conversationId",
+          "callerId",
+          "calleeId",
+          "callerName",
+          "callerPhotoURL",
+          "calleeName",
+          "calleePhotoURL",
+          "callType",
+          "offer",
+          "answer",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ])
+        && request.resource.data.conversationId is string
+        && exists(
+          /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+        )
+        && request.resource.data.callerId == request.auth.uid
+        && request.resource.data.calleeId is string
+        && request.resource.data.calleeId != request.auth.uid
+        && exists(
+          /databases/$(database)/documents/users/$(request.resource.data.calleeId)
+        )
+        && get(
+          /databases/$(database)/documents/conversations/$(request.resource.data.conversationId)
+        ).data.members.hasAll([
+          request.resource.data.callerId,
+          request.resource.data.calleeId
+        ])
+        && request.resource.data.callerName is string
+        && request.resource.data.callerName.size() > 0
+        && request.resource.data.callerName.size() <= 80
+        && request.resource.data.callerPhotoURL is string
+        && request.resource.data.callerPhotoURL.size() <= 2048
+        && request.resource.data.calleeName is string
+        && request.resource.data.calleeName.size() > 0
+        && request.resource.data.calleeName.size() <= 80
+        && request.resource.data.calleePhotoURL is string
+        && request.resource.data.calleePhotoURL.size() <= 2048
+        && request.resource.data.callType in ["audio", "video"]
+        && validDescription(request.resource.data.offer, "offer")
+        && request.resource.data.answer == null
+        && request.resource.data.status == "ringing"
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isCallMember(resource.data)
+        && request.resource.data.conversationId == resource.data.conversationId
+        && request.resource.data.callerId == resource.data.callerId
+        && request.resource.data.calleeId == resource.data.calleeId
+        && request.resource.data.callType == resource.data.callType
+        && request.resource.data.offer == resource.data.offer
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["answer", "status", "updatedAt"])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            request.auth.uid == resource.data.callerId
+            && resource.data.status in ["ringing", "accepted"]
+            && request.resource.data.status in ["cancelled", "ended"]
+            && request.resource.data.answer == resource.data.answer
+          )
+          || (
+            request.auth.uid == resource.data.calleeId
+            && resource.data.status == "ringing"
+            && request.resource.data.status == "declined"
+            && request.resource.data.answer == resource.data.answer
+          )
+          || (
+            request.auth.uid == resource.data.calleeId
+            && resource.data.status == "ringing"
+            && request.resource.data.status == "accepted"
+            && validDescription(request.resource.data.answer, "answer")
+          )
+          || (
+            request.auth.uid == resource.data.calleeId
+            && resource.data.status == "accepted"
+            && request.resource.data.status == "ended"
+            && request.resource.data.answer == resource.data.answer
+          )
+        );
+      allow delete: if false;
+
+      match /callerCandidates/{candidateId} {
+        function callData() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+
+        allow get, list: if isCallMember(callData());
+        allow create: if signedIn()
+          && request.auth.uid == callData().callerId
+          && validCallCandidate(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      match /calleeCandidates/{candidateId} {
+        function callData() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+
+        allow get, list: if isCallMember(callData());
+        allow create: if signedIn()
+          && request.auth.uid == callData().calleeId
+          && validCallCandidate(request.resource.data);
+        allow update, delete: if false;
+      }
     }
 
     match /conversations/{conversationId} {
       function isMember(data) {
         return signedIn() && request.auth.uid in data.members;
+      }
+
+      function validMemberMap(data, field) {
+        let value = data.get(field, {});
+        return value is map && value.keys().hasOnly(data.members);
+      }
+
+      function validMessageSummary(data, members) {
+        let lastMessageId = data.get("lastMessageId", null);
+        let lastMessageSenderId = data.get("lastMessageSenderId", null);
+        let lastMessageAt = data.get("lastMessageAt", null);
+        return (lastMessageId == null || lastMessageId is string)
+          && (
+            lastMessageSenderId == null
+            || lastMessageSenderId in members
+          )
+          && (lastMessageAt == null || lastMessageAt is timestamp);
+      }
+
+      function validOwnPreference(field) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let value = request.resource.data.get(field, {});
+        return !(field in changed)
+          || (
+            value is map
+            && value.keys().hasOnly(resource.data.members)
+            && value.diff(resource.data.get(field, {}))
+              .affectedKeys().hasOnly([request.auth.uid])
+            && value.get(request.auth.uid, false) is bool
+          );
+      }
+
+      function validOwnTimestamp(field) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let value = request.resource.data.get(field, {});
+        return !(field in changed)
+          || (
+            value is map
+            && value.keys().hasOnly(resource.data.members)
+            && value.diff(resource.data.get(field, {}))
+              .affectedKeys().hasOnly([request.auth.uid])
+            && value.get(request.auth.uid, null) == request.time
+          );
+      }
+
+      function validUnreadCounts() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let values = request.resource.data.get("unreadCounts", {});
+        let previous = resource.data.get("unreadCounts", {});
+        let changedMembers = values.diff(previous).affectedKeys();
+        let recipient = resource.data.members[0] == request.auth.uid
+          ? resource.data.members[1]
+          : resource.data.members[0];
+        return !("unreadCounts" in changed)
+          || (
+            values is map
+            && values.keys().hasOnly(resource.data.members)
+            && (
+              (
+                changedMembers.hasOnly([request.auth.uid])
+                && values.get(request.auth.uid, 0) is int
+                && values.get(request.auth.uid, 0) == 0
+              )
+              || (
+                changedMembers.hasOnly([recipient])
+                && values.get(recipient, 0) is int
+                && values.get(recipient, 0)
+                  == previous.get(recipient, 0) + 1
+                && request.resource.data.lastMessageSenderId == request.auth.uid
+                && request.resource.data.lastMessageId is string
+                && getAfter(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.senderId == request.auth.uid
+                && getAfter(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.createdAt == request.time
+              )
+            )
+          );
       }
 
       function validMembers(data) {
@@ -48,6 +375,14 @@ service cloud.firestore {
           "members",
           "usernames",
           "lastMessage",
+          "lastMessageId",
+          "lastMessageSenderId",
+          "lastMessageAt",
+          "unreadCounts",
+          "lastReadAt",
+          "lastDeliveredAt",
+          "archivedBy",
+          "pinnedBy",
           "createdAt",
           "updatedAt"
         ])
@@ -55,15 +390,77 @@ service cloud.firestore {
         && request.resource.data.usernames.size() == 2
         && request.resource.data.lastMessage is string
         && request.resource.data.lastMessage.size() <= 2000
+        && request.resource.data.lastMessageId == null
+        && request.resource.data.lastMessageSenderId == null
+        && request.resource.data.lastMessageAt == null
+        && request.resource.data.unreadCounts is map
+        && request.resource.data.unreadCounts.keys().hasOnly(
+          request.resource.data.members
+        )
+        && request.resource.data.unreadCounts.get(
+          request.resource.data.members[0], 0
+        ) == 0
+        && request.resource.data.unreadCounts.get(
+          request.resource.data.members[1], 0
+        ) == 0
+        && validMemberMap(request.resource.data, "lastReadAt")
+        && request.resource.data.lastReadAt.size() == 0
+        && validMemberMap(request.resource.data, "lastDeliveredAt")
+        && request.resource.data.lastDeliveredAt.size() == 0
+        && validMemberMap(request.resource.data, "archivedBy")
+        && request.resource.data.archivedBy.size() == 0
+        && validMemberMap(request.resource.data, "pinnedBy")
+        && request.resource.data.pinnedBy.size() == 0
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if isMember(resource.data)
         && request.resource.data.members == resource.data.members
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(["lastMessage", "updatedAt"])
+          .hasOnly([
+            "lastMessage",
+            "lastMessageId",
+            "lastMessageSenderId",
+            "lastMessageAt",
+            "unreadCounts",
+            "lastReadAt",
+            "lastDeliveredAt",
+            "archivedBy",
+            "pinnedBy",
+            "updatedAt"
+          ])
         && request.resource.data.lastMessage is string
         && request.resource.data.lastMessage.size() <= 2000
-        && request.resource.data.updatedAt == request.time;
+        && validMessageSummary(
+          request.resource.data,
+          resource.data.members
+        )
+        && validOwnTimestamp("lastReadAt")
+        && validOwnTimestamp("lastDeliveredAt")
+        && validUnreadCounts()
+        && validOwnPreference("archivedBy")
+        && validOwnPreference("pinnedBy")
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny([
+                "lastMessage",
+                "lastMessageId",
+                "lastMessageSenderId",
+                "lastMessageAt"
+              ])
+            && request.resource.data.updatedAt == request.time
+          )
+          || (
+            !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny([
+                "lastMessage",
+                "lastMessageId",
+                "lastMessageSenderId",
+                "lastMessageAt"
+              ])
+            && request.resource.data.updatedAt == resource.data.updatedAt
+          )
+        );
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -74,19 +471,90 @@ service cloud.firestore {
             ).data.members;
         }
 
+        function validAttachment(attachment) {
+          return attachment is map
+            && attachment.keys().hasOnly([
+              "name",
+              "contentType",
+              "size",
+              "url",
+              "path"
+            ])
+            && attachment.name is string
+            && attachment.name.size() > 0
+            && attachment.name.size() <= 255
+            && attachment.contentType is string
+            && attachment.contentType in [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/gif",
+              "video/mp4",
+              "video/webm",
+              "video/quicktime",
+              "audio/mpeg",
+              "audio/mp4",
+              "audio/ogg",
+              "audio/wav",
+              "application/pdf",
+              "text/plain",
+              "application/msword",
+              "application/rtf",
+              "application/vnd.ms-excel",
+              "application/vnd.ms-powerpoint",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            ]
+            && attachment.size is int
+            && attachment.size > 0
+            && attachment.size <= 25 * 1024 * 1024
+            && attachment.url is string
+            && attachment.url.matches(
+              "https://firebasestorage.googleapis.com/v0/b/.+"
+            )
+            && attachment.path is string
+            && attachment.path.matches(
+              "chat-attachments/" + conversationId + "/" + messageId
+                + "/" + request.auth.uid + "/.+"
+            );
+        }
+
         allow get, list: if canAccessConversation();
         allow create: if canAccessConversation()
           && request.resource.data.keys().hasOnly([
             "senderId",
             "text",
-            "createdAt"
+            "createdAt",
+            "attachment"
           ])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string
+          && request.resource.data.text.size() <= 2000
+          && (
+            request.resource.data.text.size() > 0
+            || (
+              "attachment" in request.resource.data
+              && validAttachment(request.resource.data.attachment)
+            )
+          )
+          && (
+            !("attachment" in request.resource.data)
+            || validAttachment(request.resource.data.attachment)
+          )
+          && request.resource.data.createdAt == request.time;
+        allow update: if canAccessConversation()
+          && resource.data.senderId == request.auth.uid
+          && request.resource.data.senderId == resource.data.senderId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["text", "editedAt"])
+          && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 2000
-          && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+          && request.resource.data.editedAt == request.time;
+        allow delete: if canAccessConversation()
+          && resource.data.senderId == request.auth.uid;
       }
     }
   }

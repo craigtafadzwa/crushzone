@@ -1,35 +1,14 @@
-# Pexels Shorts function
+# Firebase migration utilities
 
-The Shorts feed uses `getPexelsShorts` to keep the Pexels API key out of the
-browser bundle. The function requires a signed-in Firebase user and reads the
-curated Pexels video IDs from PostgreSQL. Pexels supplies fresh video URLs.
+The app's data, Storage, Realtime, and server functions now target Supabase.
+Firebase is retained for Authentication, and the old Firebase Functions source
+is kept only as migration history. Do not deploy it for the current app.
 
-1. Create a hosted PostgreSQL database that Firebase Functions can reach.
-   Configure its connection string with TLS enabled.
-2. Apply the schema and seed the featured Short:
+The one-time Firebase-to-Supabase data and file migration is documented in
+[`../supabase/README.md`](../supabase/README.md). It requires local Firebase
+service-account credentials and a Supabase service-role key; neither belongs in
+the repository or browser app.
 
-   ```sh
-   psql "$DATABASE_URL" -f functions/migrations/001_create_featured_shorts.sql
-   ```
-
-   In PowerShell, use:
-
-   ```powershell
-   psql $env:DATABASE_URL -f .\functions\migrations\001_create_featured_shorts.sql
-   ```
-
-3. Store the database connection string and Pexels API key as Firebase secrets:
-
-   ```sh
-   firebase functions:secrets:set DATABASE_URL
-   firebase functions:secrets:set PEXELS_API_KEY
-   ```
-
-4. Deploy the function:
-
-   ```sh
-   firebase deploy --only functions:getPexelsShorts
-   ```
-
-The Firebase project must have Cloud Functions enabled. Firebase may require
-the Blaze billing plan to deploy or run functions.
+After confirming the Supabase cutover, retire any previously deployed Firebase
+Functions and Firestore/Storage rules deliberately. The migration script does
+not delete Firebase data or deployed services.

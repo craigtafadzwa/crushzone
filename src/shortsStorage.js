@@ -1,59 +1,44 @@
-const feedKey = "crushzone.shorts.feed.v1";
 const likesKey = "crushzone.shorts.likes.v1";
-const feedCacheLifetime = 24 * 60 * 60 * 1000;
 
-function isHttpsUrl(value) {
-  if (typeof value !== "string") return false;
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
+export async function fetchCommunityShorts(supabase, ownerId = null) {
+  let shortsQuery = supabase
+    .from("short_videos")
+    .select("id, owner_id, caption, storage_path, created_at")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (ownerId) shortsQuery = shortsQuery.eq("owner_id", ownerId);
+  const { data: shorts, error: shortsError } = await shortsQuery;
+  if (shortsError) throw shortsError;
+  if (!shorts?.length) return [];
 
-function isShortVideo(video) {
-  return (
-    video &&
-    (typeof video.id === "string" || typeof video.id === "number") &&
-    isHttpsUrl(video.src) &&
-    isHttpsUrl(video.image) &&
-    typeof video.userName === "string" &&
-    isHttpsUrl(video.userUrl) &&
-    isHttpsUrl(video.pexelsUrl)
-  );
-}
+  const ownerIds = [...new Set(shorts.map((short) => short.owner_id))];
+  const [{ data: profiles, error: profilesError }, { data: signedUrls, error: urlsError }] =
+    await Promise.all([
+      supabase.from("profiles").select("id, username, photo_url").in("id", ownerIds),
+      supabase.storage
+        .from("short-videos")
+        .createSignedUrls(shorts.map((short) => short.storage_path), 21600),
+    ]);
+  if (profilesError) throw profilesError;
+  if (urlsError) throw urlsError;
 
-export function readShortsFeed() {
-  try {
-    const stored = localStorage.getItem(feedKey);
-    if (!stored) return [];
-
-    const cache = JSON.parse(stored);
-    if (
-      !cache ||
-      typeof cache.savedAt !== "number" ||
-      Date.now() - cache.savedAt > feedCacheLifetime ||
-      !Array.isArray(cache.videos)
-    ) {
-      localStorage.removeItem(feedKey);
-      return [];
-    }
-
-    return cache.videos.filter(isShortVideo);
-  } catch (error) {
-    console.warn("Could not read the local Shorts cache.", error);
-    return [];
-  }
-}
-
-export function saveShortsFeed(videos) {
-  if (!Array.isArray(videos) || !videos.every(isShortVideo)) {
-    throw new Error("Cannot save invalid Shorts feed data.");
-  }
-  localStorage.setItem(
-    feedKey,
-    JSON.stringify({ savedAt: Date.now(), videos }),
-  );
+  const profilesById = new Map((profiles || []).map((profile) => [profile.id, profile]));
+  const urlsByPath = new Map((signedUrls || []).map((item) => [item.path, item.signedUrl]));
+  return shorts.map((short) => {
+    const profile = profilesById.get(short.owner_id);
+    const src = urlsByPath.get(short.storage_path);
+    if (!src) throw new Error("A Short could not be loaded from storage.");
+    return {
+      id: short.id,
+      ownerId: short.owner_id,
+      caption: short.caption,
+      src,
+      image: profile?.photo_url || "",
+      userName: profile?.username || "CrushZone member",
+      storagePath: short.storage_path,
+      createdAt: short.created_at,
+    };
+  });
 }
 
 export function readShortLikes() {

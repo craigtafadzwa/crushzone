@@ -1,15 +1,126 @@
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { defineSecret } from "firebase-functions/params";
-import { onRequest } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import pg from "pg";
 
 initializeApp();
 
+const firestore = getFirestore();
 const pexelsApiKey = defineSecret("PEXELS_API_KEY");
 const databaseUrl = defineSecret("DATABASE_URL");
 const { Pool } = pg;
 let databasePool;
+
+export const deleteConversationForEveryone = onCall(
+  { region: "us-central1", maxInstances: 5 },
+  async (request) => {
+    const userId = request.auth?.uid;
+    if (!userId) {
+      throw new HttpsError("unauthenticated", "Sign in to delete a conversation.");
+    }
+    if (request.auth.token.email_verified !== true) {
+      throw new HttpsError(
+        "permission-denied",
+        "Verify your email address before deleting a conversation.",
+      );
+    }
+
+    const conversationId = request.data?.conversationId;
+    if (
+      typeof conversationId !== "string" ||
+      conversationId.length < 1 ||
+      conversationId.includes("/")
+    ) {
+      throw new HttpsError("invalid-argument", "A valid conversation ID is required.");
+    }
+
+    const conversationRef = firestore
+      .collection("conversations")
+      .doc(conversationId);
+    const conversationSnapshot = await conversationRef.get();
+    if (!conversationSnapshot.exists) return { deleted: true };
+
+    const members = conversationSnapshot.get("members");
+    if (!Array.isArray(members) || !members.includes(userId)) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only conversation members can delete this conversation.",
+      );
+    }
+
+    try {
+      await getStorage().bucket().deleteFiles({
+        prefix: `chat-attachments/${conversationId}/`,
+      });
+      await firestore.recursiveDelete(conversationRef);
+      return { deleted: true };
+    } catch (error) {
+      console.error("Could not delete the conversation and its attachments.", error);
+      throw new HttpsError(
+        "internal",
+        "Could not delete this conversation. Please try again.",
+      );
+    }
+  },
+);
+
+export const cleanupExpiredStoriesAndCalls = onSchedule(
+  { schedule: "every 60 minutes", region: "us-central1", maxInstances: 1 },
+  async () => {
+    const now = Timestamp.now();
+    const expiredStories = await firestore
+      .collection("stories")
+      .where("expiresAt", "<=", now)
+      .limit(100)
+      .get();
+    let deletedStories = 0;
+    for (const story of expiredStories.docs) {
+      const storagePath = story.get("storagePath");
+      try {
+        if (
+          typeof storagePath !== "string" ||
+          !storagePath.startsWith(`stories/${story.get("ownerId")}/`)
+        ) {
+          throw new Error(`Story ${story.id} has an invalid Storage path.`);
+        }
+        await getStorage()
+          .bucket()
+          .file(storagePath)
+          .delete({ ignoreNotFound: true });
+        await story.ref.delete();
+        deletedStories += 1;
+      } catch (error) {
+        console.error(`Could not clean up expired story ${story.id}.`, error);
+      }
+    }
+
+    const staleCalls = await firestore
+      .collection("calls")
+      .where("updatedAt", "<=", Timestamp.fromMillis(Date.now() - 48 * 60 * 60 * 1000))
+      .limit(100)
+      .get();
+    let deletedCalls = 0;
+    for (const call of staleCalls.docs) {
+      try {
+        await firestore.recursiveDelete(call.ref);
+        deletedCalls += 1;
+      } catch (error) {
+        console.error(`Could not clean up stale call ${call.id}.`, error);
+      }
+    }
+
+    console.info("Finished cleaning up expired content.", {
+      expiredStories: expiredStories.size,
+      deletedStories,
+      staleCalls: staleCalls.size,
+      deletedCalls,
+    });
+  },
+);
 
 function chooseVideoFile(files) {
   return files

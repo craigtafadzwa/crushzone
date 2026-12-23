@@ -1,27 +1,43 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   Apple,
   Bell,
+  BookOpen,
+  Camera,
+  CameraOff,
   Clapperboard,
   CalendarDays,
   Check,
   ChevronRight,
   CircleHelp,
-  Compass,
+  Copy,
+  Crosshair,
   Eye,
   EyeOff,
+  FileText,
+  Forward,
   Heart,
+  House,
   ImagePlus,
+  Mic,
+  MicOff,
   MapPin,
   MessageCircle,
   MoreHorizontal,
+  Pencil,
+  Paperclip,
   Pause,
+  Phone,
+  Pin,
   Play,
   Plus,
+  PhoneOff,
   Search,
   Send,
+  Reply,
   Share2,
   Settings,
   Shield,
@@ -29,25 +45,13 @@ import {
   Sparkles,
   Star,
   Trash2,
+  RotateCcw,
   UserRound,
+  Video,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
-import {
-  collection,
-  doc,
-  getDocs,
-  limit,
-  onSnapshot as onFirestoreSnapshot,
-  orderBy,
-  query,
-  runTransaction,
-  serverTimestamp,
-  setDoc,
-  where,
-  writeBatch,
-} from "firebase/firestore";
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
@@ -63,20 +67,22 @@ import {
   signInWithPopup,
   signOut,
   updateProfile,
-} from "firebase/auth";
+} from "./supabaseAuth.js";
+import { auth, firebaseConfigured } from "./firebase.js";
+import { supabase, supabaseConfigured } from "./supabase.js";
 import {
-  deleteObject,
-  getDownloadURL,
-  ref as storageRef,
-  uploadBytes,
-} from "firebase/storage";
-import { auth, db, firebaseConfigured, storage } from "./firebase.js";
-import { fetchPexelsShorts } from "./pexels.js";
+  subscribeToTable,
+  toCall,
+  toConversation,
+  toMessage,
+  toProfile,
+  toStory,
+} from "./supabaseData.js";
+import useWebRtcCall from "./useWebRtcCall.js";
 import {
+  fetchCommunityShorts,
   readShortLikes,
-  readShortsFeed,
   saveShortLikes,
-  saveShortsFeed,
 } from "./shortsStorage.js";
 
 const photos = [
@@ -85,6 +91,21 @@ const photos = [
   "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1100&q=85",
   "https://images.unsplash.com/photo-1526510747491-58f928ec870f?auto=format&fit=crop&w=1100&q=85",
 ];
+const craigItProfilePhoto = "/craigit-profile.png";
+
+function getProfilePhoto(profile) {
+  const photoURL =
+    profile.photoURL ||
+    profile.photo_url ||
+    profile.photo ||
+    profile.image ||
+    profile.ownerPhotoURL ||
+    "";
+  const name = profile.name || profile.username || profile.userName || profile.ownerName || "";
+  const normalizedName = name.toLowerCase();
+  return photoURL ||
+    (["craigit", "craiglt"].includes(normalizedName) ? craigItProfilePhoto : "");
+}
 
 const profiles = [
   {
@@ -134,9 +155,58 @@ const interestOptions = [
   "Pets",
 ];
 
+const chatAttachmentTypes = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/wav",
+  "application/pdf",
+  "text/plain",
+  "application/msword",
+  "application/rtf",
+  "application/vnd.ms-excel",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+const maxChatAttachmentSize = 25 * 1024 * 1024;
+const storyMediaTypes = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+]);
+const maxStoryMediaSize = 25 * 1024 * 1024;
+const shortVideoExtensions = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+};
+const maxShortVideoSize = 50 * 1024 * 1024;
+
 function getAuthErrorMessage(error) {
   const messages = {
     "auth/email-already-in-use": "That email already has an account. Sign in instead.",
+    "email_address_invalid": "Enter a valid email address.",
+    "email_exists": "That email already has an account. Sign in instead.",
+    "user_already_exists": "That email already has an account. Sign in instead.",
+    "weak_password": "Choose a stronger password with at least 8 characters.",
+    "signup_disabled": "Account creation is disabled in Supabase Authentication.",
+    "unsupported_provider": "Google sign-in is not enabled in Supabase Authentication.",
+    "over_email_send_rate_limit": "Too many verification emails. Please wait before trying again.",
+    "over_request_rate_limit": "Too many attempts. Please wait before trying again.",
+    "email_not_confirmed": "Confirm your email address before signing in.",
     "auth/invalid-email": "Enter a valid email address.",
     "auth/weak-password": "Choose a password with at least 8 characters.",
     "auth/invalid-credential": "The email or password is incorrect.",
@@ -155,9 +225,16 @@ function getAuthErrorMessage(error) {
     "auth/requires-recent-login": "Please sign in again before deleting your account.",
   };
   if (messages[error?.code]) return messages[error.code];
-  if (error?.code) {
-    return `Authentication failed (${error.code}). Check Firebase Authentication settings and try again.`;
+  if (error?.error_code === "validation_failed" && error?.msg?.includes("Unsupported provider")) {
+    return "Google sign-in is not enabled. Enable Google under Supabase Authentication → Providers.";
   }
+  if (error?.code === "invalid_credentials") {
+    return "The email or password is incorrect.";
+  }
+  if (error?.code) {
+    return `${error.message || "Authentication failed"} (${error.code}).`;
+  }
+  if (error?.message) return error.message;
   return "Authentication failed unexpectedly. Please try again.";
 }
 
@@ -166,19 +243,35 @@ function isValidUsername(value) {
 }
 
 function getFirestoreErrorMessage(error) {
-  const messages = {
-    "permission-denied": "Firestore denied access. Check that the signed-in email is verified and firestore.rules are deployed.",
-    "failed-precondition": "Cloud Firestore needs setup. Create the database in Firebase Console and try again.",
-    unavailable: "Chat service is temporarily unavailable. Check your connection and try again.",
-    unauthenticated: "Sign in with a verified account to use chat.",
-  };
-  if (messages[error?.code]) return messages[error.code];
-  if (error?.code) return `Chat service error (${error.code}). Check Firestore setup and try again.`;
-  return "Could not connect to chat. Check your Firestore setup and try again.";
+  const code = error?.code;
+  const message = error?.message || "";
+
+  if (!error && !message) {
+    return "Could not connect to Supabase. Check the project configuration and try again.";
+  }
+  if (code === "42501" || message.includes("row-level security") || message.includes("RLS")) {
+    return "Database access denied. Check your Supabase session and the database permissions and row-level security policies.";
+  }
+  if (code === "PGRST301" || message.includes("JWT") || message.includes("JWTClaims") || message.includes("invalid token")) {
+    return "Authentication is invalid. Sign out and sign in again.";
+  }
+  if (code === "PGRST205" || message.includes("Could not find the table") || (message.includes("relation") && message.includes("does not exist"))) {
+    return "The Supabase database schema is missing or out of date. Apply the Supabase migrations, then refresh.";
+  }
+  if (message.includes("Supabase is not configured")) {
+    return "Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env.local.";
+  }
+  return message || "Could not connect to Supabase. Check the project configuration and try again.";
+}
+
+function getChatErrorMessage(error) {
+  return getFirestoreErrorMessage(error);
 }
 
 async function ensureUserProfile(user) {
-  if (!db) throw new Error("Firestore is not configured.");
+  if (!supabaseConfigured || !supabase) {
+    throw new Error("Supabase is not configured. Add its URL and publishable key.");
+  }
   const sanitizedUsername = (user.displayName || "")
     .trim()
     .replace(/[^a-zA-Z0-9_]/g, "")
@@ -187,30 +280,86 @@ async function ensureUserProfile(user) {
     sanitizedUsername.length >= 3
       ? sanitizedUsername
       : `member_${user.uid.slice(0, 8)}`;
-  await setDoc(
-    doc(db, "users", user.uid),
-    {
-      username,
-      usernameNormalized: username.toLowerCase(),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+  const { data: profile, error } = await supabase.from("profiles").upsert({
+    id: user.uid,
+    username,
+    username_normalized: username.toLowerCase(),
+    updated_at: new Date().toISOString(),
+  }).select("photo_url").single();
+  if (error) throw error;
+  if (!profile.photo_url && user.photoURL) {
+    const { error: photoError } = await supabase
+      .from("profiles")
+      .update({ photo_url: user.photoURL })
+      .eq("id", user.uid);
+    if (photoError) throw photoError;
+  }
   return username;
 }
 
 function formatChatTime(timestamp) {
-  const date = timestamp?.toDate ? timestamp.toDate() : new Date();
+  const date = timestamp instanceof Date ? timestamp : timestamp ? new Date(timestamp) : null;
+  if (!date) return "";
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function BottomNavigation({ page, navigate }) {
+function timestampMillis(timestamp) {
+  if (timestamp?.toMillis) return timestamp.toMillis();
+  const milliseconds = timestamp instanceof Date
+    ? timestamp.getTime()
+    : typeof timestamp === "number"
+      ? timestamp
+      : Date.parse(timestamp || "");
+  return Number.isFinite(milliseconds) ? milliseconds : 0;
+}
+
+function isConversationUnread(conversation, userId) {
+  const unreadCount = conversation.unreadCounts?.[userId];
+  if (typeof unreadCount === "number") return unreadCount > 0;
+  return Boolean(
+    conversation.lastMessageSenderId &&
+      conversation.lastMessageSenderId !== userId &&
+      timestampMillis(conversation.lastMessageAt) >
+        timestampMillis(conversation.lastReadAt?.[userId]),
+  );
+}
+
+function getUnreadMessageCount(conversation, userId) {
+  const unreadCount = conversation.unreadCounts?.[userId];
+  if (typeof unreadCount === "number") return unreadCount;
+  return isConversationUnread(conversation, userId) ? 1 : 0;
+}
+
+function getProfileAge(birthday) {
+  if (!birthday) return 26;
+  const birthDate = new Date(`${birthday}T00:00:00`);
+  if (Number.isNaN(birthDate.getTime())) return 26;
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const birthdayHasPassed =
+    today.getMonth() > birthDate.getMonth() ||
+    (today.getMonth() === birthDate.getMonth() &&
+      today.getDate() >= birthDate.getDate());
+  if (!birthdayHasPassed) age -= 1;
+  return age >= 0 && age <= 120 ? age : 26;
+}
+
+function getInterestIcon(interest) {
+  const normalized = interest.toLowerCase();
+  if (normalized.includes("music")) return Volume2;
+  if (normalized.includes("travel") || normalized.includes("hiking")) return MapPin;
+  if (normalized.includes("movie")) return Clapperboard;
+  if (normalized.includes("fitness") || normalized.includes("sport")) return Star;
+  return Sparkles;
+}
+
+function BottomNavigation({ page, navigate, unreadCount = 0 }) {
   const items = [
-    { id: "discovery", label: "Discover", icon: Compass },
-    { id: "shorts", label: "SHORTS", icon: Clapperboard },
-    { id: "likes", label: "Likes", icon: Heart },
+    { id: "discovery", label: "Home", icon: House },
+    { id: "shorts", label: "Shorts", icon: Clapperboard },
+    { id: "likes", label: "Crushes", icon: Crosshair },
+    { id: "messages", label: "Messages", icon: MessageCircle },
     { id: "profile", label: "Profile", icon: UserRound },
-    { id: "messages", label: "Chats", icon: MessageCircle },
   ];
 
   return (
@@ -222,7 +371,12 @@ function BottomNavigation({ page, navigate }) {
           onClick={() => navigate(id)}
           aria-current={page === id ? "page" : undefined}
         >
-          <Icon size={21} strokeWidth={page === id ? 2.5 : 2} />
+          <span className="nav-icon"><Icon size={21} strokeWidth={page === id ? 2.5 : 2} /></span>
+          {id === "messages" && unreadCount > 0 && (
+            <span className="nav-unread-count" aria-label={`${unreadCount} unread messages`}>
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
           <span>{label}</span>
         </button>
       ))}
@@ -233,7 +387,10 @@ function BottomNavigation({ page, navigate }) {
 export default function App() {
   const [page, setPage] = useState("landing");
   const [feedIndex, setFeedIndex] = useState(0);
+  const [discoveryHistory, setDiscoveryHistory] = useState([]);
+  const [discoverySwipeOffset, setDiscoverySwipeOffset] = useState(0);
   const [discoverySearch, setDiscoverySearch] = useState("");
+  const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
   const [showCreateComposer, setShowCreateComposer] = useState(false);
   const [createType, setCreateType] = useState("post");
   const [createCaption, setCreateCaption] = useState("");
@@ -250,6 +407,7 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [verificationMessage, setVerificationMessage] = useState("");
+  const [verificationResendAt, setVerificationResendAt] = useState(0);
   const [birthday, setBirthday] = useState("");
   const [gender, setGender] = useState("Woman");
   const [selectedInterests, setSelectedInterests] = useState([
@@ -262,19 +420,67 @@ export default function App() {
   );
   const [ageRange, setAgeRange] = useState([22, 35]);
   const [distance, setDistance] = useState(25);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(true);
   const [notifications, setNotifications] = useState(true);
   const [onlineStatus, setOnlineStatus] = useState(true);
   const [messageDraft, setMessageDraft] = useState("");
-  const [chatSearch, setChatSearch] = useState("");
+  const [chatFilter, setChatFilter] = useState("");
+  const [showConversationSearch, setShowConversationSearch] = useState(false);
+  const [showUnreadOnly, setShowUnreadOnly] = useState(false);
+  const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [chatConversations, setChatConversations] = useState([]);
+  const [discoveryProfiles, setDiscoveryProfiles] = useState([]);
+  const [viewedProfile, setViewedProfile] = useState(null);
+  const [profileReturnPage, setProfileReturnPage] = useState("discovery");
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState("");
+  const [incomingLikes, setIncomingLikes] = useState([]);
+  const [likesLoading, setLikesLoading] = useState(false);
+  const [likesError, setLikesError] = useState("");
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [followers, setFollowers] = useState([]);
+  const [following, setFollowing] = useState([]);
+  const [connectionsTab, setConnectionsTab] = useState("followers");
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
+  const [followingLoading, setFollowingLoading] = useState(false);
+  const [relationshipError, setRelationshipError] = useState("");
+  const [followBusyId, setFollowBusyId] = useState("");
+  const [unmatchBusyId, setUnmatchBusyId] = useState("");
   const [selectedConversation, setSelectedConversation] = useState(null);
+  const [chatTargetProfile, setChatTargetProfile] = useState(null);
   const [liveMessages, setLiveMessages] = useState([]);
+  const [selectedAttachment, setSelectedAttachment] = useState(null);
+  const [editingMessageId, setEditingMessageId] = useState("");
+  const [editDraft, setEditDraft] = useState("");
+  const [messageActionMenuId, setMessageActionMenuId] = useState("");
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [forwardingMessage, setForwardingMessage] = useState(null);
+  const [showChatMenu, setShowChatMenu] = useState(false);
   const [chatError, setChatError] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [chatSending, setChatSending] = useState(false);
-  const [shortVideos, setShortVideos] = useState(readShortsFeed);
+  const [chatActionBusy, setChatActionBusy] = useState(false);
+  const [stories, setStories] = useState([]);
+  const [storyNow, setStoryNow] = useState(Date.now());
+  const [storyComposerOpen, setStoryComposerOpen] = useState(false);
+  const [storyFile, setStoryFile] = useState(null);
+  const [storyCaption, setStoryCaption] = useState("");
+  const [storyBusy, setStoryBusy] = useState(false);
+  const [storyError, setStoryError] = useState("");
+  const [storyViewer, setStoryViewer] = useState(null);
+  const [chatPartnerPhotoURL, setChatPartnerPhotoURL] = useState("");
+  const [showChatPhotoViewer, setShowChatPhotoViewer] = useState(false);
+  const [shortVideos, setShortVideos] = useState([]);
+  const [profileShorts, setProfileShorts] = useState([]);
+  const [profileShortsLoading, setProfileShortsLoading] = useState(false);
+  const [profileShortsError, setProfileShortsError] = useState("");
+  const [creatorProfileTab, setCreatorProfileTab] = useState("home");
   const [shortLikes, setShortLikes] = useState(readShortLikes);
+  const [shortUploadOpen, setShortUploadOpen] = useState(false);
+  const [shortUploadFile, setShortUploadFile] = useState(null);
+  const [shortUploadCaption, setShortUploadCaption] = useState("");
+  const [shortUploadBusy, setShortUploadBusy] = useState(false);
+  const [shortUploadError, setShortUploadError] = useState("");
   const [shortsLoading, setShortsLoading] = useState(false);
   const [shortsError, setShortsError] = useState("");
   const [shortsReload, setShortsReload] = useState(0);
@@ -285,15 +491,27 @@ export default function App() {
   const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
   const oauthPending = useRef(false);
   const pageRef = useRef(page);
+  const discoverySwipeRef = useRef(null);
+  const discoveryDidSwipeRef = useRef(false);
   const verificationNextPage = useRef("discovery");
   const shortFeedRef = useRef(null);
   const shortVideoRefs = useRef([]);
+  const shortUploadInput = useRef(null);
   const chatScrollRef = useRef(null);
+  const conversationSearchRef = useRef(null);
+  const messageComposerRef = useRef(null);
+  const messagePressTimer = useRef(null);
+  const chatAttachmentInput = useRef(null);
+  const storyFileInput = useRef(null);
   const profilePhotoInput = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const localVideoRef = useRef(null);
+  const remoteAudioRef = useRef(null);
   pageRef.current = page;
+  const call = useWebRtcCall({ supabase, authUser });
 
   const searchTerm = discoverySearch.trim().toLowerCase();
-  const matchingProfiles = profiles.filter((profile) =>
+  const matchingProfiles = discoveryProfiles.filter((profile) =>
     [profile.name, profile.bio, ...profile.interests]
       .join(" ")
       .toLowerCase()
@@ -302,45 +520,114 @@ export default function App() {
   const currentProfile = matchingProfiles.length
     ? matchingProfiles[feedIndex % matchingProfiles.length]
     : profiles[0];
+  const detailProfile = viewedProfile || currentProfile;
   const otherMemberId = selectedConversation?.members?.find(
     (memberId) => memberId !== authUser?.uid,
   );
   const currentChatName =
-    selectedConversation?.usernames?.[otherMemberId] || "Private chat";
+    selectedConversation?.usernames?.[otherMemberId] ||
+    (chatTargetProfile && chatTargetProfile.id === otherMemberId
+      ? chatTargetProfile.name
+      : "") ||
+    "Private chat";
+  const currentChatPhoto =
+    chatPartnerPhotoURL ||
+    (chatTargetProfile && chatTargetProfile.id === otherMemberId
+      ? chatTargetProfile.photoURL || ""
+      : "");
+  const callPeerName =
+    call.activeCall?.callerId === authUser?.uid
+      ? call.activeCall?.calleeName || currentChatName
+      : call.activeCall?.callerName || "CrushZone member";
+  const callPeerPhoto =
+    call.activeCall?.callerId === authUser?.uid
+      ? call.activeCall?.calleePhotoURL
+      : call.activeCall?.callerPhotoURL;
+  const profileDisplayName = name || authUser?.displayName || "Alex";
+  const profileAge = getProfileAge(birthday);
+  const followingIds = new Set(following.map((person) => person.id));
+  const matchedConversations = chatConversations;
+  const unreadMessageCount = chatConversations.reduce(
+    (total, conversation) =>
+      total + getUnreadMessageCount(conversation, authUser?.uid),
+    0,
+  );
+  const notificationCount = unreadMessageCount + incomingLikes.length;
+  const filteredConversations = chatConversations
+    .filter(
+      (conversation) =>
+        Boolean(conversation.archivedBy?.[authUser?.uid]) === showArchivedChats,
+    )
+    .filter(
+      (conversation) =>
+        !showUnreadOnly || isConversationUnread(conversation, authUser?.uid),
+    )
+    .filter((conversation) => {
+      const partnerId = conversation.members?.find(
+        (memberId) => memberId !== authUser?.uid,
+      );
+      const search = chatFilter.trim().toLowerCase();
+      return (
+        !search ||
+        `${conversation.usernames?.[partnerId] || ""} ${conversation.lastMessage || ""}`
+          .toLowerCase()
+          .includes(search)
+      );
+    })
+    .sort((left, right) => {
+      const pinDifference =
+        Number(Boolean(right.pinnedBy?.[authUser?.uid])) -
+        Number(Boolean(left.pinnedBy?.[authUser?.uid]));
+      return (
+        pinDifference ||
+        timestampMillis(right.updatedAt) - timestampMillis(left.updatedAt)
+      );
+    });
+  const visibleStories = stories.filter(
+    (story) => timestampMillis(story.expiresAt) > storyNow,
+  );
+  const storiesByOwner = new Map();
+  visibleStories.forEach((story) => {
+    if (!storiesByOwner.has(story.ownerId)) {
+      storiesByOwner.set(story.ownerId, []);
+    }
+    storiesByOwner.get(story.ownerId).push(story);
+  });
+  const storyGroups = Array.from(storiesByOwner, ([ownerId, items]) => ({
+    ownerId,
+    items: items.sort(
+      (left, right) =>
+        timestampMillis(left.createdAt) - timestampMillis(right.createdAt),
+    ),
+  }));
+  const storyViewerGroup = storyGroups.find(
+    (group) => group.ownerId === storyViewer?.ownerId,
+  );
+  const activeStory = storyViewerGroup?.items[storyViewer?.index || 0];
 
   useEffect(() => {
     if (page !== "shorts") return undefined;
-
-    const controller = new AbortController();
-    let isCurrentRequest = true;
-    const cachedVideos = readShortsFeed();
-    if (cachedVideos.length > 0) {
-      setShortVideos(cachedVideos);
-      setActiveShortIndex(0);
+    if (!supabaseConfigured || !supabase) {
+      setShortVideos([]);
+      setShortsError("Supabase is not configured. Add its URL and publishable key.");
+      setShortsLoading(false);
+      return undefined;
     }
-    setShortsLoading(cachedVideos.length === 0);
+
+    let isCurrentRequest = true;
+    setShortsLoading(true);
     setShortsError("");
 
-    fetchPexelsShorts(controller.signal)
+    fetchCommunityShorts(supabase)
       .then((videos) => {
         if (!isCurrentRequest) return;
-        try {
-          saveShortsFeed(videos);
-        } catch (error) {
-          console.warn("Could not save the local Shorts cache.", error);
-          setNotice("Shorts loaded, but couldn’t be saved on this device.");
-        }
         setShortVideos(videos);
         setActiveShortIndex(0);
       })
       .catch((error) => {
         if (!isCurrentRequest || error.name === "AbortError") return;
-        if (cachedVideos.length === 0) {
-          setShortVideos([]);
-          setShortsError(error.message);
-        } else {
-          setNotice("Couldn’t refresh Shorts. Showing the saved feed.");
-        }
+        setShortVideos([]);
+        setShortsError(getFirestoreErrorMessage(error));
       })
       .finally(() => {
         if (isCurrentRequest) setShortsLoading(false);
@@ -348,9 +635,34 @@ export default function App() {
 
     return () => {
       isCurrentRequest = false;
-      controller.abort();
     };
   }, [page, authUser, shortsReload]);
+
+  useEffect(() => {
+    if (page !== "detail" || !detailProfile.id || !supabase) {
+      setProfileShorts([]);
+      setProfileShortsError("");
+      setProfileShortsLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    setProfileShortsLoading(true);
+    setProfileShortsError("");
+    fetchCommunityShorts(supabase, detailProfile.id)
+      .then((videos) => {
+        if (active) setProfileShorts(videos);
+      })
+      .catch((error) => {
+        if (active) setProfileShortsError(getFirestoreErrorMessage(error));
+      })
+      .finally(() => {
+        if (active) setProfileShortsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, detailProfile.id]);
 
   useEffect(() => {
     try {
@@ -405,9 +717,15 @@ export default function App() {
       setAuthUser(user);
       if (!user) {
         setChatConversations([]);
+        setDiscoveryProfiles([]);
+        setIncomingLikes([]);
+        setFollowers([]);
+        setFollowing([]);
         setSelectedConversation(null);
+        setChatTargetProfile(null);
         setLiveMessages([]);
         setChatError("");
+        setRelationshipError("");
       }
       if (oauthPending.current) return;
       if (user && !user.emailVerified) {
@@ -421,54 +739,429 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!db || !authUser?.emailVerified) return;
+    if (!supabaseConfigured || !supabase || !authUser?.emailVerified) return;
     ensureUserProfile(authUser).catch((error) => {
       setChatError(getFirestoreErrorMessage(error));
     });
-  }, [authUser?.uid, authUser?.displayName, authUser?.emailVerified]);
+  }, [
+    authUser?.uid,
+    authUser?.displayName,
+    authUser?.photoURL,
+    authUser?.emailVerified,
+  ]);
 
   useEffect(() => {
-    if (!db || !authUser?.uid || page !== "messages") return undefined;
-    setChatError("");
-    const conversationsQuery = query(
-      collection(db, "conversations"),
-      where("members", "array-contains", authUser.uid),
+    if (page !== "discovery") {
+      setDiscoveryLoading(false);
+      return undefined;
+    }
+    if (!supabaseConfigured || !supabase) {
+      setDiscoveryProfiles([]);
+      setDiscoveryError("Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env.local.");
+      setDiscoveryLoading(false);
+      return undefined;
+    }
+    if (!authUser?.uid || !authUser.emailVerified) {
+      setDiscoveryProfiles([]);
+      setDiscoveryError("");
+      setDiscoveryLoading(false);
+      return undefined;
+    }
+    setDiscoveryLoading(true);
+    setDiscoveryError("");
+    let active = true;
+    const loadProfiles = async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, username, username_normalized, photo_url")
+        .neq("id", authUser.uid)
+        .order("username")
+        .limit(100);
+      if (error) throw error;
+      if (!active) return;
+      setDiscoveryProfiles((data || []).map((row) => {
+        const profile = toProfile(row);
+        return {
+          ...profile,
+          name: profile.username,
+          photo: getProfilePhoto(profile),
+          photoURL: getProfilePhoto(profile),
+          bio: "",
+          interests: [],
+        };
+      }));
+      setDiscoveryLoading(false);
+    };
+    loadProfiles().catch((error) => {
+      if (!active) return;
+      setDiscoveryError(getFirestoreErrorMessage(error));
+      setDiscoveryLoading(false);
+    });
+    const unsubscribe = subscribeToTable(supabase, "profiles", () => {
+      loadProfiles().catch((error) => {
+        if (active) console.warn("Could not refresh discovery profiles.", error);
+      });
+    }, undefined, (error) => {
+      if (active) console.warn("Discovery live updates are unavailable.", error);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [authUser?.emailVerified, authUser?.uid, page]);
+
+  useEffect(() => {
+    if (page !== "likes" || !supabase || !authUser?.uid) return undefined;
+    let active = true;
+    setLikesLoading(true);
+    setLikesError("");
+    const loadLikes = async () => {
+      const { data: likes, error } = await supabase
+        .from("member_likes")
+        .select("liker_id")
+        .eq("liked_id", authUser.uid)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      const ids = (likes || []).map((like) => like.liker_id);
+      let profilesById = new Map();
+      if (ids.length) {
+        const { data, error: profileError } = await supabase
+          .from("profiles")
+          .select("id, username, username_normalized, photo_url")
+          .in("id", ids);
+        if (profileError) throw profileError;
+        profilesById = new Map((data || []).map((profile) => [profile.id, toProfile(profile)]));
+      }
+      if (!active) return;
+      setIncomingLikes(ids.map((id) => profilesById.get(id)).filter(Boolean));
+      setLikesLoading(false);
+    };
+    const reportError = (error) => {
+      if (!active) return;
+      setLikesError(getFirestoreErrorMessage(error));
+      setLikesLoading(false);
+    };
+    loadLikes().catch(reportError);
+    const unsubscribe = subscribeToTable(
+      supabase,
+      "member_likes",
+      () => loadLikes().catch(reportError),
+      `liked_id=eq.${authUser.uid}`,
+      reportError,
     );
-    return onFirestoreSnapshot(
-      conversationsQuery,
-      (snapshot) => {
-        const items = snapshot.docs
-          .map((item) => ({ id: item.id, ...item.data() }))
-          .sort(
-            (left, right) =>
-              (right.updatedAt?.toMillis?.() || 0) -
-              (left.updatedAt?.toMillis?.() || 0),
-          );
-        setChatConversations(items);
-      },
-      (error) => setChatError(getFirestoreErrorMessage(error)),
-    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [authUser?.uid, page]);
 
   useEffect(() => {
-    if (!db || !authUser?.uid || page !== "chat" || !selectedConversation?.id) {
+    if (!supabase || !authUser?.uid || page !== "messages") {
+      return undefined;
+    }
+    setStoryError("");
+    let active = true;
+    const loadStories = async () => {
+      const { data, error } = await supabase
+        .from("stories")
+        .select("*")
+        .gt("expires_at", new Date().toISOString())
+        .order("expires_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      const mappedStories = await Promise.all((data || []).map(async (row) => {
+        const expiresAt = timestampMillis(row.expires_at);
+        const { data: signed, error: signedError } = await supabase.storage
+          .from("stories")
+          .createSignedUrl(row.storage_path, Math.max(60, Math.ceil((expiresAt - Date.now()) / 1000)));
+        if (signedError) throw signedError;
+        return toStory(row, signed.signedUrl);
+      }));
+      if (!active) return;
+      setStories(mappedStories);
+      setStoryNow(Date.now());
+    };
+    loadStories().catch((error) => {
+      if (active) setStoryError(getFirestoreErrorMessage(error));
+    });
+    const unsubscribe = subscribeToTable(supabase, "stories", () => {
+      loadStories().catch((error) => {
+        if (active) setStoryError(getFirestoreErrorMessage(error));
+      });
+    }, undefined, (error) => {
+      if (active) setStoryError(getFirestoreErrorMessage(error));
+    });
+    const clock = window.setInterval(() => setStoryNow(Date.now()), 30000);
+    return () => {
+      active = false;
+      unsubscribe();
+      window.clearInterval(clock);
+    };
+  }, [authUser?.uid, page]);
+
+  useEffect(() => {
+    setShowChatPhotoViewer(false);
+    if (!supabase || !authUser?.uid || page !== "chat" || !otherMemberId) {
+      setChatPartnerPhotoURL("");
+      return undefined;
+    }
+    let active = true;
+    const loadPartner = async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("photo_url")
+        .eq("id", otherMemberId)
+        .maybeSingle();
+      if (error) throw error;
+      if (active) setChatPartnerPhotoURL(data?.photo_url || "");
+    };
+    loadPartner().catch((error) => {
+      if (active) setChatError(getFirestoreErrorMessage(error));
+    });
+    const unsubscribe = subscribeToTable(
+      supabase,
+      "profiles",
+      () => loadPartner().catch((error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
+      }),
+      `id=eq.${otherMemberId}`,
+      (error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [authUser?.uid, otherMemberId, page]);
+
+  useEffect(() => {
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject =
+        call.remoteStream && call.activeCall?.callType === "video"
+          ? call.remoteStream
+          : null;
+    }
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = call.localStream || null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject =
+        call.activeCall?.callType === "audio" ? call.remoteStream : null;
+    }
+  }, [call.activeCall?.callType, call.localStream, call.remoteStream]);
+
+  useEffect(() => {
+    if (
+      !supabase ||
+      !authUser?.uid ||
+      !["messages", "profile", "matches"].includes(page)
+    ) {
+      return undefined;
+    }
+    setChatError("");
+    let active = true;
+    const loadConversations = async () => {
+      const { data, error } = await supabase
+        .from("conversations")
+        .select("*")
+        .order("updated_at", { ascending: false });
+      if (error) throw error;
+      const items = (data || []).map(toConversation);
+      if (!active) return;
+      setChatConversations(items);
+      if (page !== "messages") return;
+      for (const conversation of items) {
+        if (
+          conversation.lastMessageSenderId &&
+          conversation.lastMessageSenderId !== authUser.uid &&
+          timestampMillis(conversation.lastMessageAt) >
+            timestampMillis(conversation.lastDeliveredAt?.[authUser.uid])
+        ) {
+          const { error: deliveredError } = await supabase.rpc(
+            "update_conversation_user_state",
+            {
+              p_conversation_id: conversation.id,
+              p_state: "delivered",
+            },
+          );
+          if (deliveredError && active) {
+            setChatError(getFirestoreErrorMessage(deliveredError));
+          }
+        }
+      }
+    };
+    loadConversations().catch((error) => {
+      if (active) setChatError(getFirestoreErrorMessage(error));
+    });
+    const unsubscribe = subscribeToTable(supabase, "conversations", () => {
+      loadConversations().catch((error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
+      });
+    }, undefined, (error) => {
+      if (active) setChatError(getFirestoreErrorMessage(error));
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [authUser?.uid, page]);
+
+  useEffect(() => {
+    if (
+      !supabase ||
+      !authUser?.uid ||
+      !["profile", "followers", "matches", "detail"].includes(page)
+    ) {
+      return undefined;
+    }
+
+    setRelationshipError("");
+    setConnectionsLoading(true);
+    setFollowingLoading(true);
+    let active = true;
+    const loadRelationships = async () => {
+      const [followersResult, followingResult] = await Promise.all([
+        supabase.from("follows").select("follower_id").eq("followed_id", authUser.uid),
+        supabase.from("follows").select("followed_id").eq("follower_id", authUser.uid),
+      ]);
+      if (followersResult.error) throw followersResult.error;
+      if (followingResult.error) throw followingResult.error;
+      const followerIds = (followersResult.data || []).map((item) => item.follower_id);
+      const followingIds = (followingResult.data || []).map((item) => item.followed_id);
+      const allIds = [...new Set([...followerIds, ...followingIds])];
+      let profilesById = new Map();
+      if (allIds.length) {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("id, username")
+          .in("id", allIds);
+        if (error) throw error;
+        profilesById = new Map((data || []).map((profile) => [profile.id, profile]));
+      }
+      if (!active) return;
+      setFollowers(followerIds.map((id) => ({
+        id,
+        username: profilesById.get(id)?.username || "CrushZone member",
+      })));
+      setFollowing(followingIds.map((id) => ({
+        id,
+        username: profilesById.get(id)?.username || "CrushZone member",
+      })));
+      setConnectionsLoading(false);
+      setFollowingLoading(false);
+    };
+    loadRelationships().catch((error) => {
+      if (!active) return;
+      setRelationshipError(getFirestoreErrorMessage(error));
+      setConnectionsLoading(false);
+      setFollowingLoading(false);
+    });
+    const unsubscribe = subscribeToTable(supabase, "follows", () => {
+      loadRelationships().catch((error) => {
+        if (active) setRelationshipError(getFirestoreErrorMessage(error));
+      });
+    }, undefined, (error) => {
+      if (active) setRelationshipError(getFirestoreErrorMessage(error));
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [authUser?.uid, detailProfile.id, page]);
+
+  useEffect(() => {
+    if (!supabase || !authUser?.uid || page !== "chat" || !selectedConversation?.id) {
       setLiveMessages([]);
       return undefined;
     }
     setLiveMessages([]);
     setChatError("");
-    const messagesQuery = query(
-      collection(db, "conversations", selectedConversation.id, "messages"),
-      orderBy("createdAt", "asc"),
-      limit(100),
+    const readTimestampRefValue = timestampMillis(
+      selectedConversation.lastReadAt?.[authUser.uid],
     );
-    return onFirestoreSnapshot(
-      messagesQuery,
-      (snapshot) => {
-        setLiveMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+    const chatReadTimestampRef = { current: readTimestampRefValue };
+    let active = true;
+    const loadConversation = async () => {
+      const { data, error } = await supabase
+        .from("conversations")
+        .select("*")
+        .eq("id", selectedConversation.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (data && active) setSelectedConversation(toConversation(data));
+    };
+    const loadMessages = async () => {
+      const { data, error } = await supabase
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", selectedConversation.id)
+        .order("created_at", { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      const messages = await Promise.all((data || []).map(async (row) => {
+        const message = toMessage(row);
+        if (message.attachment?.path) {
+          const { data: signed, error: signedError } = await supabase.storage
+            .from("chat-attachments")
+            .createSignedUrl(message.attachment.path, 31536000);
+          if (signedError) throw signedError;
+          message.attachment = { ...message.attachment, url: signed.signedUrl };
+        }
+        return message;
+      }));
+      if (!active) return;
+      setLiveMessages(messages);
+      const latestIncoming = [...messages].reverse().find(
+        (message) => message.senderId !== authUser.uid,
+      );
+      if (
+        latestIncoming &&
+        timestampMillis(latestIncoming.createdAt) > chatReadTimestampRef.current
+      ) {
+        chatReadTimestampRef.current = timestampMillis(latestIncoming.createdAt);
+        const { error: readError } = await supabase.rpc(
+          "update_conversation_user_state",
+          {
+            p_conversation_id: selectedConversation.id,
+            p_state: "read",
+          },
+        );
+        if (readError && active) setChatError(getFirestoreErrorMessage(readError));
+      }
+    };
+    const onChanged = () => {
+      loadMessages().catch((error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
+      });
+      loadConversation().catch((error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
+      });
+    };
+    onChanged();
+    const unsubscribeConversation = subscribeToTable(
+      supabase,
+      "conversations",
+      onChanged,
+      `id=eq.${selectedConversation.id}`,
+      (error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
       },
-      (error) => setChatError(getFirestoreErrorMessage(error)),
     );
+    const unsubscribeMessages = subscribeToTable(
+      supabase,
+      "messages",
+      onChanged,
+      `conversation_id=eq.${selectedConversation.id}`,
+      (error) => {
+        if (active) setChatError(getFirestoreErrorMessage(error));
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribeConversation();
+      unsubscribeMessages();
+    };
   }, [authUser?.uid, page, selectedConversation?.id]);
 
   useEffect(() => {
@@ -481,7 +1174,229 @@ export default function App() {
 
   const navigate = (nextPage) => {
     setNotice("");
+    if (!["detail", "match"].includes(nextPage)) setViewedProfile(null);
     setPage(nextPage);
+  };
+  const showUserProfile = (profile, { showOwnPublicProfile = false } = {}) => {
+    if (!profile) return;
+    const userId = profile.id || profile.ownerId || profile.owner_id || null;
+    if (userId && userId === authUser?.uid && !showOwnPublicProfile) {
+      setStoryViewer(null);
+      setShowChatPhotoViewer(false);
+      navigate("profile");
+      return;
+    }
+    const displayName =
+      profile.name || profile.username || profile.userName || profile.ownerName || "CrushZone member";
+    const photoURL = getProfilePhoto(profile);
+    setProfileReturnPage(page);
+    setViewedProfile({
+      ...profile,
+      id: userId,
+      name: displayName,
+      username: profile.username || displayName,
+      photoURL,
+      photo: photoURL,
+      bio: profile.bio || "",
+      interests: Array.isArray(profile.interests) ? profile.interests : [],
+      isOwnPublicProfile: showOwnPublicProfile && userId === authUser?.uid,
+    });
+    setCreatorProfileTab("home");
+    setStoryViewer(null);
+    setShowChatPhotoViewer(false);
+    navigate("detail");
+  };
+  const closeUserProfile = () => navigate(profileReturnPage);
+  const openStory = (ownerId) => {
+    setStoryViewer({ ownerId, index: 0 });
+  };
+  const moveStory = (direction) => {
+    if (!storyViewer || !storyViewerGroup) return;
+    const nextIndex = storyViewer.index + direction;
+    if (nextIndex >= 0 && nextIndex < storyViewerGroup.items.length) {
+      setStoryViewer({ ...storyViewer, index: nextIndex });
+      return;
+    }
+    const currentGroupIndex = storyGroups.findIndex(
+      (group) => group.ownerId === storyViewer.ownerId,
+    );
+    const nextGroupIndex = currentGroupIndex + direction;
+    if (nextGroupIndex < 0 || nextGroupIndex >= storyGroups.length) {
+      setStoryViewer(null);
+      return;
+    }
+    const nextGroup = storyGroups[nextGroupIndex];
+    setStoryViewer({
+      ownerId: nextGroup.ownerId,
+      index: direction > 0 ? 0 : nextGroup.items.length - 1,
+    });
+  };
+  const selectStoryFile = (event) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) return;
+    if (!storyMediaTypes.has(file.type)) {
+      setStoryError("Choose a supported photo or video for your story.");
+      setStoryFile(null);
+      event.target.value = "";
+      return;
+    }
+    if (file.size > maxStoryMediaSize) {
+      setStoryError("Story photos and videos must be 25 MB or smaller.");
+      setStoryFile(null);
+      event.target.value = "";
+      return;
+    }
+    setStoryError("");
+    setStoryFile(file);
+  };
+  const shareStory = async (event) => {
+    event.preventDefault();
+    if (!authUser?.uid || !authUser.emailVerified) {
+      setStoryError("Sign in with a verified account to add a story.");
+      return;
+    }
+    if (!supabaseConfigured || !supabase) {
+      setStoryError("Supabase must be configured to add stories.");
+      return;
+    }
+    if (!storyFile) {
+      setStoryError("Choose a photo or video first.");
+      return;
+    }
+
+    setStoryBusy(true);
+    setStoryError("");
+    const storyId = crypto.randomUUID();
+    const extension = storyFile.name.split(".").pop()?.toLowerCase() || "bin";
+    const mediaPath = `${authUser.uid}/${storyId}.${extension}`;
+    const storageBucket = supabase.storage.from("stories");
+    try {
+      const { error: uploadError } = await storageBucket.upload(mediaPath, storyFile, {
+        contentType: storyFile.type,
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+      const { error: insertError } = await supabase.from("stories").insert({
+        id: storyId,
+        owner_id: authUser.uid,
+        owner_name: profileDisplayName,
+        owner_photo_url: authUser.photoURL || "",
+        caption: storyCaption.trim(),
+        media_type: storyFile.type.startsWith("video/") ? "video" : "image",
+        storage_path: mediaPath,
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      });
+      if (insertError) throw insertError;
+      setStoryComposerOpen(false);
+      setStoryFile(null);
+      setStoryCaption("");
+      if (storyFileInput.current) storyFileInput.current.value = "";
+      showNotice("Your story is live for 24 hours.");
+    } catch (error) {
+      let message = getChatErrorMessage(error);
+      try {
+        const { error: cleanupError } = await storageBucket.remove([mediaPath]);
+        if (cleanupError) throw cleanupError;
+      } catch (cleanupError) {
+        console.error("Could not clean up an incomplete story upload.", cleanupError);
+        message = `${message} The uploaded file could not be cleaned up.`;
+      }
+      setStoryError(message);
+    } finally {
+      setStoryBusy(false);
+    }
+  };
+  const selectShortVideo = (event) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) return;
+    if (!Object.hasOwn(shortVideoExtensions, file.type)) {
+      setShortUploadError("Choose an MP4, WebM, or MOV video.");
+      setShortUploadFile(null);
+      event.target.value = "";
+      return;
+    }
+    if (file.size > maxShortVideoSize) {
+      setShortUploadError("Short videos must be 50 MB or smaller.");
+      setShortUploadFile(null);
+      event.target.value = "";
+      return;
+    }
+    setShortUploadError("");
+    setShortUploadFile(file);
+  };
+  const uploadShort = async (event) => {
+    event.preventDefault();
+    if (!authUser?.uid || !authUser.emailVerified) {
+      setShortUploadError("Sign in with a verified account to post a Short.");
+      return;
+    }
+    if (!supabaseConfigured || !supabase) {
+      setShortUploadError("Supabase must be configured to post a Short.");
+      return;
+    }
+    if (!shortUploadFile) {
+      setShortUploadError("Choose a video first.");
+      return;
+    }
+
+    setShortUploadBusy(true);
+    setShortUploadError("");
+    const shortId = crypto.randomUUID();
+    const extension = shortVideoExtensions[shortUploadFile.type];
+    const storagePath = `${authUser.uid}/${shortId}.${extension}`;
+    const storageBucket = supabase.storage.from("short-videos");
+    try {
+      const { error: uploadError } = await storageBucket.upload(storagePath, shortUploadFile, {
+        contentType: shortUploadFile.type,
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+      const { error: insertError } = await supabase.from("short_videos").insert({
+        id: shortId,
+        owner_id: authUser.uid,
+        caption: shortUploadCaption.trim(),
+        storage_path: storagePath,
+      });
+      if (insertError) throw insertError;
+      setShortUploadOpen(false);
+      setShortUploadFile(null);
+      setShortUploadCaption("");
+      if (shortUploadInput.current) shortUploadInput.current.value = "";
+      setShortsReload((attempt) => attempt + 1);
+      showNotice("Your Short is live.");
+    } catch (error) {
+      let message = getFirestoreErrorMessage(error);
+      try {
+        const { error: cleanupError } = await storageBucket.remove([storagePath]);
+        if (cleanupError) throw cleanupError;
+      } catch (cleanupError) {
+        console.error("Could not clean up an incomplete Short upload.", cleanupError);
+        message = `${message} The uploaded file could not be cleaned up.`;
+      }
+      setShortUploadError(message);
+    } finally {
+      setShortUploadBusy(false);
+    }
+  };
+  const deleteShort = async (video) => {
+    if (!authUser?.uid || video.ownerId !== authUser.uid || !supabase) return;
+    if (!window.confirm("Delete this Short?")) return;
+    try {
+      const { error: deleteError } = await supabase
+        .from("short_videos")
+        .delete()
+        .eq("id", video.id)
+        .eq("owner_id", authUser.uid);
+      if (deleteError) throw deleteError;
+      const { error: storageError } = await supabase.storage
+        .from("short-videos")
+        .remove([video.storagePath]);
+      setShortsReload((attempt) => attempt + 1);
+      showNotice(storageError ? "Short deleted; video cleanup is pending." : "Short deleted.");
+    } catch (error) {
+      showNotice(getFirestoreErrorMessage(error));
+    }
   };
   const openAuth = (mode) => {
     setAuthMode(mode);
@@ -505,32 +1420,45 @@ export default function App() {
       showNotice("Profile pictures must be 5 MB or smaller.");
       return;
     }
-    if (!auth.currentUser || !storage) {
-      showNotice(
-        "Sign in and set VITE_FIREBASE_STORAGE_BUCKET to upload a picture.",
-      );
+    if (!auth.currentUser || !supabaseConfigured || !supabase) {
+      showNotice("Sign in and configure Supabase to upload a picture.");
       return;
     }
 
     setProfilePhotoBusy(true);
     try {
-      const photoRef = storageRef(
-        storage,
-        `profile-pictures/${auth.currentUser.uid}`,
-      );
-      await uploadBytes(photoRef, file, { contentType: file.type });
-      const photoURL = await getDownloadURL(photoRef);
+      const extensionByType = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+        "image/gif": "gif",
+      };
+      const extension = extensionByType[file.type];
+      if (!extension) {
+        showNotice("Choose a JPEG, PNG, WebP, or GIF image.");
+        return;
+      }
+      const photoPath = `${auth.currentUser.uid}/avatar.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from("profile-pictures")
+        .upload(photoPath, file, { contentType: file.type, upsert: true });
+      if (uploadError) throw uploadError;
+      const { data: publicUrl } = supabase.storage
+        .from("profile-pictures")
+        .getPublicUrl(photoPath);
+      const photoURL = publicUrl.publicUrl;
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({ photo_url: photoURL, updated_at: new Date().toISOString() })
+        .eq("id", auth.currentUser.uid);
+      if (profileError) throw profileError;
       await updateProfile(auth.currentUser, { photoURL });
       setAuthUser({ ...auth.currentUser });
       showNotice("Your profile picture has been updated.");
     } catch (error) {
       console.error("Could not upload the profile picture.", error);
       showNotice(
-        error?.code === "storage/bucket-not-found"
-          ? "Firebase Storage bucket not found. Set VITE_FIREBASE_STORAGE_BUCKET to the bucket name shown in Firebase Console."
-          : error?.code === "storage/unauthorized"
-            ? "Firebase Storage denied the upload. Verify your email and deploy storage.rules."
-            : "Couldn’t upload your picture. Check your connection and Firebase Storage setup, then try again.",
+        error?.message || "Couldn’t upload your picture. Check Supabase Storage setup and try again.",
       );
     } finally {
       setProfilePhotoBusy(false);
@@ -544,22 +1472,25 @@ export default function App() {
 
     setProfilePhotoBusy(true);
     try {
+      if (!supabase) throw new Error("Supabase is not configured.");
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({ photo_url: null, updated_at: new Date().toISOString() })
+        .eq("id", auth.currentUser.uid);
+      if (profileError) throw profileError;
       await updateProfile(auth.currentUser, { photoURL: null });
-      setAuthUser({ ...auth.currentUser });
-      if (storage) {
-        try {
-          await deleteObject(
-            storageRef(storage, `profile-pictures/${auth.currentUser.uid}`),
-          );
-        } catch (error) {
-          if (error?.code !== "storage/object-not-found") throw error;
-        }
-        showNotice("Your profile picture has been removed.");
-      } else {
-        showNotice(
-          "Your profile picture was removed, but Firebase Storage isn’t configured to delete its stored file.",
-        );
+      const { data: files, error: listError } = await supabase.storage
+        .from("profile-pictures")
+        .list(auth.currentUser.uid);
+      if (listError) throw listError;
+      if (files?.length) {
+        const { error: removeError } = await supabase.storage
+          .from("profile-pictures")
+          .remove(files.map((file) => `${auth.currentUser.uid}/${file.name}`));
+        if (removeError) throw removeError;
       }
+      setAuthUser({ ...auth.currentUser });
+      showNotice("Your profile picture has been removed.");
     } catch (error) {
       console.error("Could not remove the profile picture.", error);
       showNotice(
@@ -571,8 +1502,47 @@ export default function App() {
   };
   const advanceProfile = () => {
     if (matchingProfiles.length) {
+      setDiscoveryHistory((history) => [...history, currentProfile.id]);
       setFeedIndex((index) => (index + 1) % matchingProfiles.length);
     }
+  };
+  const rewindProfile = () => {
+    const previousId = discoveryHistory[discoveryHistory.length - 1];
+    if (!previousId) return;
+    const previousIndex = matchingProfiles.findIndex((profile) => profile.id === previousId);
+    if (previousIndex >= 0) setFeedIndex(previousIndex);
+    setDiscoveryHistory((history) => history.slice(0, -1));
+  };
+  const startDiscoverySwipe = (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    discoverySwipeRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDiscoverySwipe = (event) => {
+    const swipe = discoverySwipeRef.current;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    const offset = event.clientX - swipe.startX;
+    if (Math.abs(offset) > Math.abs(event.clientY - swipe.startY)) {
+      setDiscoverySwipeOffset(offset);
+    }
+  };
+  const endDiscoverySwipe = (event) => {
+    const swipe = discoverySwipeRef.current;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    const offset = event.clientX - swipe.startX;
+    discoverySwipeRef.current = null;
+    setDiscoverySwipeOffset(0);
+    if (Math.abs(offset) < 100) return;
+    discoveryDidSwipeRef.current = true;
+    window.setTimeout(() => {
+      discoveryDidSwipeRef.current = false;
+    }, 0);
+    if (offset < 0) advanceProfile();
+    else likeProfile(currentProfile);
   };
   const publishCreation = (event) => {
     event.preventDefault();
@@ -594,73 +1564,75 @@ export default function App() {
       return current;
     });
   };
-  const openChat = (conversation) => {
-    setSelectedConversation(conversation);
-    setLiveMessages([]);
-    setMessageDraft("");
-    setChatError("");
-    navigate("chat");
-  };
-  const startPrivateChat = async (event) => {
-    event.preventDefault();
-    const normalizedUsername = chatSearch.trim().toLowerCase();
-    if (!authUser?.uid || !authUser.emailVerified) {
-      setChatError("Sign in with a verified account to start a chat.");
-      return;
-    }
-    if (!db) {
-      setChatError("Cloud Firestore is not configured for this app.");
-      return;
-    }
-    if (!normalizedUsername) {
-      setChatError("Enter the other person’s username.");
-      return;
-    }
-    setChatError("");
-    setChatBusy(true);
+  const openChat = async (conversation, targetProfile = null) => {
     try {
-      await ensureUserProfile(authUser);
-      const usersQuery = query(
-        collection(db, "users"),
-        where("usernameNormalized", "==", normalizedUsername),
-        limit(10),
-      );
-      const usersSnapshot = await getDocs(usersQuery);
-      const otherUser = usersSnapshot.docs.find((item) => item.id !== authUser.uid);
-      if (!otherUser) {
-        setChatError("No other CrushZone member has that username yet.");
-        return;
+      if (conversation.archivedBy?.[authUser?.uid]) {
+        const { error } = await supabase.rpc("update_conversation_user_state", {
+          p_conversation_id: conversation.id,
+          p_state: "archive",
+          p_value: false,
+        });
+        if (error) throw error;
+        conversation = {
+          ...conversation,
+          archivedBy: { ...conversation.archivedBy, [authUser.uid]: false },
+        };
       }
-
-      const otherProfile = otherUser.data();
-      const members = [authUser.uid, otherUser.id].sort();
-      const conversationId = members.join("_");
-      const conversationRef = doc(db, "conversations", conversationId);
-      let conversation;
-      await runTransaction(db, async (transaction) => {
-        const existing = await transaction.get(conversationRef);
-        if (existing.exists()) {
-          conversation = { id: existing.id, ...existing.data() };
-          return;
-        }
-        const usernames = {
-          [authUser.uid]: authUser.displayName || "You",
-          [otherUser.id]: otherProfile.username,
-        };
-        const newConversation = {
-          members,
-          usernames,
-          lastMessage: "",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        transaction.set(conversationRef, newConversation);
-        conversation = { id: conversationId, ...newConversation };
-      });
-      setChatSearch("");
-      openChat(conversation);
+      setSelectedConversation(conversation);
+      setChatTargetProfile(targetProfile);
+      setLiveMessages([]);
+      setMessageDraft("");
+      setReplyingTo(null);
+      setMessageActionMenuId("");
+      setSelectedAttachment(null);
+      setChatError("");
+      setShowChatMenu(false);
+      navigate("chat");
     } catch (error) {
       setChatError(getFirestoreErrorMessage(error));
+    }
+  };
+  const createOrOpenChatWithUser = async (otherUser) => {
+    const otherProfile = otherUser;
+    const currentUsername = await ensureUserProfile(authUser);
+    const { data, error } = await supabase.rpc("create_or_open_conversation", {
+      partner_id: otherUser.id,
+      current_username: authUser.displayName || currentUsername,
+    });
+    if (error) throw error;
+    const conversationRow = Array.isArray(data) ? data[0] : data;
+    if (!conversationRow) throw new Error("Supabase did not return the conversation.");
+    const conversation = toConversation(conversationRow);
+    await openChat(conversation, {
+      id: otherUser.id,
+      name: otherProfile.username || "CrushZone member",
+      photoURL: otherProfile.photo_url || otherProfile.photoURL || "",
+    });
+  };
+  const messageDiscoveryProfile = async (profile) => {
+    if (!authUser?.uid || !authUser.emailVerified) {
+      openAuth("signin");
+      return;
+    }
+    if (!supabase || !profile?.id) {
+      showNotice("Supabase is not configured or this profile is unavailable.");
+      return;
+    }
+    setChatBusy(true);
+    try {
+      const { data: user, error } = await supabase
+        .from("profiles")
+        .select("id, username, photo_url")
+        .eq("id", profile.id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!user || user.id === authUser.uid) {
+        showNotice("This member is no longer available.");
+        return;
+      }
+      await createOrOpenChatWithUser(user);
+    } catch (error) {
+      showNotice(getFirestoreErrorMessage(error));
     } finally {
       setChatBusy(false);
     }
@@ -668,8 +1640,9 @@ export default function App() {
   const sendMessage = async (event) => {
     event.preventDefault();
     const text = messageDraft.trim();
-    if (!text) return;
-    if (!authUser?.uid || !selectedConversation?.id || !db) {
+    const file = selectedAttachment;
+    if (!text && !file) return;
+    if (!authUser?.uid || !selectedConversation?.id || !supabase) {
       setChatError("Open a private conversation before sending a message.");
       return;
     }
@@ -679,35 +1652,506 @@ export default function App() {
     }
     setChatError("");
     setChatSending(true);
+    let uploadedAttachmentPath;
     try {
-      const batch = writeBatch(db);
-      const messageRef = doc(
-        collection(db, "conversations", selectedConversation.id, "messages"),
-      );
-      batch.set(messageRef, {
-        senderId: authUser.uid,
-        text,
-        createdAt: serverTimestamp(),
+      const messageId = crypto.randomUUID();
+      let attachment = null;
+      if (file) {
+        if (!chatAttachmentTypes.has(file.type)) {
+          throw new Error("Choose a supported image, video, audio, or document file.");
+        }
+        if (file.size > maxChatAttachmentSize) {
+          throw new Error("Chat attachments must be 25 MB or smaller.");
+        }
+        const extensionByType = {
+          "image/jpeg": "jpg",
+          "image/png": "png",
+          "image/webp": "webp",
+          "image/gif": "gif",
+          "video/mp4": "mp4",
+          "video/webm": "webm",
+          "video/quicktime": "mov",
+          "audio/mpeg": "mp3",
+          "audio/mp4": "m4a",
+          "audio/ogg": "ogg",
+          "audio/wav": "wav",
+          "application/pdf": "pdf",
+          "text/plain": "txt",
+          "application/msword": "doc",
+          "application/rtf": "rtf",
+          "application/vnd.ms-excel": "xls",
+          "application/vnd.ms-powerpoint": "ppt",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+        };
+        const extension = extensionByType[file.type];
+        const path = `${selectedConversation.id}/${messageId}/${authUser.uid}/file.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from("chat-attachments")
+          .upload(path, file, { contentType: file.type, upsert: false });
+        if (uploadError) throw uploadError;
+        uploadedAttachmentPath = path;
+        attachment = {
+          name: file.name,
+          contentType: file.type,
+          size: file.size,
+          path,
+        };
+      }
+      const lastMessage = text || `Attachment: ${file.name}`;
+      const { error } = await supabase.rpc("send_chat_message", {
+        message_id: messageId,
+        conversation_id: selectedConversation.id,
+        message_text: text,
+        message_attachment: attachment,
+        message_summary: lastMessage,
+        message_reply_to_id: replyingTo?.id || null,
       });
-      batch.update(doc(db, "conversations", selectedConversation.id), {
-        lastMessage: text,
-        updatedAt: serverTimestamp(),
-      });
-      await batch.commit();
+      if (error) throw error;
       setMessageDraft("");
+      setReplyingTo(null);
+      setSelectedAttachment(null);
+      if (chatAttachmentInput.current) chatAttachmentInput.current.value = "";
     } catch (error) {
-      setChatError(getFirestoreErrorMessage(error));
+      let errorMessage = getChatErrorMessage(error);
+      if (uploadedAttachmentPath) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from("chat-attachments")
+            .remove([uploadedAttachmentPath]);
+          if (cleanupError) throw cleanupError;
+        } catch (cleanupError) {
+          errorMessage = `${errorMessage} The uploaded file could not be cleaned up; contact support if it remains in Storage.`;
+          console.error("Could not clean up an unsent chat attachment.", cleanupError);
+        }
+      }
+      setChatError(errorMessage);
     } finally {
       setChatSending(false);
     }
   };
+  const selectChatAttachment = (event) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) return;
+    if (!supabaseConfigured || !supabase) {
+      setChatError("Supabase Storage is not configured.");
+      event.target.value = "";
+      return;
+    }
+    if (!chatAttachmentTypes.has(file.type)) {
+      setChatError("Choose a supported image, video, audio, or document file.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > maxChatAttachmentSize) {
+      setChatError("Chat attachments must be 25 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
+    if (file.name.length > 255) {
+      setChatError("Attachment filenames must be 255 characters or fewer.");
+      event.target.value = "";
+      return;
+    }
+    setChatError("");
+    setSelectedAttachment(file);
+  };
+  const toggleFollow = async (targetId) => {
+    if (!supabase || !authUser?.uid) {
+      setRelationshipError("Sign in to manage your follows.");
+      return;
+    }
+    if (!targetId) {
+      setRelationshipError("This example profile cannot be followed.");
+      return;
+    }
+    if (targetId === authUser.uid) {
+      setRelationshipError("You can’t follow your own account.");
+      return;
+    }
+
+    const isFollowing = followingIds.has(targetId);
+    setFollowBusyId(targetId);
+    setRelationshipError("");
+    try {
+      if (isFollowing) {
+        const { error } = await supabase
+          .from("follows")
+          .delete()
+          .eq("follower_id", authUser.uid)
+          .eq("followed_id", targetId);
+        if (error) throw error;
+        setFollowing((current) => current.filter((person) => person.id !== targetId));
+      } else {
+        const { error } = await supabase.from("follows").insert({
+          follower_id: authUser.uid,
+          followed_id: targetId,
+        });
+        if (error) throw error;
+        setFollowing((current) => current.some((person) => person.id === targetId)
+          ? current
+          : [...current, { id: targetId, username: "" }]);
+      }
+    } catch (error) {
+      setRelationshipError(getFirestoreErrorMessage(error));
+    } finally {
+      setFollowBusyId("");
+    }
+  };
+  const likeProfile = async (profile) => {
+    if (!supabase || !authUser?.uid || !authUser.emailVerified) {
+      showNotice("Sign in and verify your email to like a member.");
+      return;
+    }
+    if (!profile?.id || profile.id === authUser.uid) {
+      showNotice("This profile cannot be liked.");
+      return;
+    }
+    if (likeBusy) return;
+    setLikeBusy(true);
+    try {
+      const { error } = await supabase.from("member_likes").upsert(
+        { liker_id: authUser.uid, liked_id: profile.id },
+        { onConflict: "liker_id,liked_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+      const { data: reciprocal, error: reciprocalError } = await supabase
+        .from("member_likes")
+        .select("liker_id")
+        .eq("liker_id", profile.id)
+        .eq("liked_id", authUser.uid)
+        .maybeSingle();
+      if (reciprocalError) throw reciprocalError;
+      if (reciprocal) {
+        if (page === "discovery") {
+          setViewedProfile(profile);
+          setProfileReturnPage("discovery");
+        }
+        navigate("match");
+      } else {
+        if (page === "discovery") advanceProfile();
+        showNotice("Like sent.");
+      }
+    } catch (error) {
+      showNotice(getFirestoreErrorMessage(error));
+    } finally {
+      setLikeBusy(false);
+    }
+  };
+  const unmatch = async (conversation) => {
+    if (!supabase || !authUser?.uid) {
+      setChatError("Supabase is not configured for conversation deletion.");
+      return;
+    }
+    const partnerId = conversation.members?.find(
+      (memberId) => memberId !== authUser.uid,
+    );
+    const partnerName =
+      conversation.usernames?.[partnerId] || "this person";
+    if (
+      !window.confirm(
+        `Unmatch from ${partnerName}? This also permanently deletes your shared conversation and attachments.`,
+      )
+    ) {
+      return;
+    }
+
+    setUnmatchBusyId(conversation.id);
+    setChatError("");
+    try {
+      const { error } = await supabase.functions.invoke("delete-conversation", {
+        body: { conversationId: conversation.id },
+      });
+      if (error) throw error;
+      setChatConversations((current) =>
+        current.filter((item) => item.id !== conversation.id),
+      );
+      setSelectedConversation((current) =>
+        current?.id === conversation.id ? null : current,
+      );
+      if (selectedConversation?.id === conversation.id) {
+        setLiveMessages([]);
+      }
+      showNotice(`You unmatched from ${partnerName}.`);
+    } catch (error) {
+      setChatError(getChatErrorMessage(error));
+    } finally {
+      setUnmatchBusyId("");
+    }
+  };
+  const toggleConversationPin = async (conversation) => {
+    if (!supabase || !authUser?.uid) return;
+    const isPinned = Boolean(conversation.pinnedBy?.[authUser.uid]);
+    try {
+      const { error } = await supabase.rpc("update_conversation_user_state", {
+        p_conversation_id: conversation.id,
+        p_state: "pin",
+        p_value: !isPinned,
+      });
+      if (error) throw error;
+      setChatConversations((current) =>
+        current.map((item) =>
+          item.id === conversation.id
+            ? {
+                ...item,
+                pinnedBy: { ...item.pinnedBy, [authUser.uid]: !isPinned },
+              }
+            : item,
+        ),
+      );
+      setSelectedConversation((current) =>
+        current?.id === conversation.id
+          ? {
+              ...current,
+              pinnedBy: { ...current.pinnedBy, [authUser.uid]: !isPinned },
+            }
+          : current,
+      );
+    } catch (error) {
+      setChatError(getFirestoreErrorMessage(error));
+    }
+  };
+  const toggleConversationArchive = async (conversation) => {
+    if (!supabase || !authUser?.uid) return;
+    const isArchived = Boolean(conversation.archivedBy?.[authUser.uid]);
+    try {
+      const { error } = await supabase.rpc("update_conversation_user_state", {
+        p_conversation_id: conversation.id,
+        p_state: "archive",
+        p_value: !isArchived,
+      });
+      if (error) throw error;
+      setChatConversations((current) =>
+        current.map((item) =>
+          item.id === conversation.id
+            ? {
+                ...item,
+                archivedBy: { ...item.archivedBy, [authUser.uid]: !isArchived },
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setChatError(getFirestoreErrorMessage(error));
+    }
+  };
+  const archiveSelectedConversation = async () => {
+    if (!supabase || !selectedConversation || !authUser?.uid) return;
+    setChatActionBusy(true);
+    try {
+      const { error } = await supabase.rpc("update_conversation_user_state", {
+        p_conversation_id: selectedConversation.id,
+        p_state: "archive",
+        p_value: true,
+      });
+      if (error) throw error;
+      setShowChatMenu(false);
+      setSelectedConversation(null);
+      setLiveMessages([]);
+      navigate("messages");
+    } catch (error) {
+      setChatError(getFirestoreErrorMessage(error));
+    } finally {
+      setChatActionBusy(false);
+    }
+  };
+  const deleteSelectedConversation = async () => {
+    if (!selectedConversation || !supabase || !authUser?.uid) {
+      setChatError("Supabase is not configured for conversation deletion.");
+      return;
+    }
+    if (
+      !window.confirm(
+        `Delete your conversation with ${currentChatName} for both people? This also deletes all messages and attachments and cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setChatActionBusy(true);
+    try {
+      const { error } = await supabase.functions.invoke("delete-conversation", {
+        body: { conversationId: selectedConversation.id },
+      });
+      if (error) throw error;
+      setChatConversations((current) =>
+        current.filter((item) => item.id !== selectedConversation.id),
+      );
+      setSelectedConversation(null);
+      setLiveMessages([]);
+      setShowChatMenu(false);
+      navigate("messages");
+      showNotice("Conversation and its messages were deleted for both people.");
+    } catch (error) {
+      setChatError(getChatErrorMessage(error));
+    } finally {
+      setChatActionBusy(false);
+    }
+  };
+  const saveMessageEdit = async (event, message) => {
+    event.preventDefault();
+    const text = editDraft.trim();
+    if (!text || text.length > 2000 || !supabase) return;
+    setChatActionBusy(true);
+    try {
+      const { error } = await supabase.rpc("edit_chat_message", {
+        p_message_id: message.id,
+        p_message_text: text,
+      });
+      if (error) throw error;
+      setEditingMessageId("");
+      setEditDraft("");
+      setChatError("");
+    } catch (error) {
+      setChatError(getFirestoreErrorMessage(error));
+    } finally {
+      setChatActionBusy(false);
+    }
+  };
+  const deleteOwnMessage = async (message) => {
+    if (!supabase || !authUser?.uid) return;
+    if (!window.confirm("Delete this message for everyone in the conversation?")) {
+      return;
+    }
+    setChatActionBusy(true);
+    try {
+      const { error: deleteError } = await supabase.rpc("delete_chat_message", {
+        p_message_id: message.id,
+      });
+      if (deleteError) throw deleteError;
+      if (message.attachment) {
+        const { error: removeError } = await supabase.storage
+          .from("chat-attachments")
+          .remove([message.attachment.path]);
+        if (removeError) {
+          throw new Error(`Message deleted, but its attachment could not be removed: ${removeError.message}`);
+        }
+      }
+      setChatError("");
+    } catch (error) {
+      setChatError(getChatErrorMessage(error));
+    } finally {
+      setChatActionBusy(false);
+    }
+  };
+  const clearMessagePressTimer = () => {
+    if (messagePressTimer.current) {
+      window.clearTimeout(messagePressTimer.current);
+      messagePressTimer.current = null;
+    }
+  };
+  const startMessageLongPress = (event, message) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (event.target.closest("button, a, input, textarea, audio, video")) return;
+    clearMessagePressTimer();
+    messagePressTimer.current = window.setTimeout(() => {
+      setMessageActionMenuId(message.id);
+      messagePressTimer.current = null;
+    }, 500);
+  };
+  const openMessageContextMenu = (event, message) => {
+    event.preventDefault();
+    clearMessagePressTimer();
+    setMessageActionMenuId(message.id);
+  };
+  const copyMessage = async (message) => {
+    const text = message.text || message.attachment?.name || "";
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessageActionMenuId("");
+      showNotice("Message copied.");
+    } catch (error) {
+      setChatError("Could not copy this message. Check clipboard permissions and try again.");
+    }
+  };
+  const replyToMessage = (message) => {
+    setReplyingTo(message);
+    setMessageActionMenuId("");
+    window.setTimeout(() => messageComposerRef.current?.focus(), 0);
+  };
+  const forwardMessageToConversation = async (targetConversation) => {
+    if (!forwardingMessage || !supabase || !authUser?.uid) return;
+    setChatActionBusy(true);
+    setChatError("");
+    const messageId = crypto.randomUUID();
+    let uploadedAttachmentPath = "";
+    try {
+      let attachment = null;
+      if (forwardingMessage.attachment?.path) {
+        const sourceAttachment = forwardingMessage.attachment;
+        const { data: file, error: downloadError } = await supabase.storage
+          .from("chat-attachments")
+          .download(sourceAttachment.path);
+        if (downloadError) throw downloadError;
+        const extension = sourceAttachment.name?.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+        const path = `${targetConversation.id}/${messageId}/${authUser.uid}/file.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from("chat-attachments")
+          .upload(path, file, {
+            contentType: sourceAttachment.contentType,
+            upsert: false,
+          });
+        if (uploadError) throw uploadError;
+        uploadedAttachmentPath = path;
+        attachment = {
+          name: sourceAttachment.name,
+          contentType: sourceAttachment.contentType,
+          size: sourceAttachment.size,
+          path,
+        };
+      }
+
+      const forwardedText = forwardingMessage.text
+        ? `Forwarded message:\n${forwardingMessage.text}`
+        : `Forwarded attachment: ${forwardingMessage.attachment?.name || "file"}`;
+      const text = forwardedText.slice(0, 2000);
+      const { error } = await supabase.rpc("send_chat_message", {
+        message_id: messageId,
+        conversation_id: targetConversation.id,
+        message_text: text,
+        message_attachment: attachment,
+        message_summary: text || `Forwarded attachment: ${attachment?.name || "file"}`,
+        message_reply_to_id: null,
+      });
+      if (error) throw error;
+      const recipientId = targetConversation.members.find((id) => id !== authUser.uid);
+      setForwardingMessage(null);
+      setMessageActionMenuId("");
+      showNotice(`Message forwarded to ${targetConversation.usernames?.[recipientId] || "chat"}.`);
+    } catch (error) {
+      if (uploadedAttachmentPath) {
+        await supabase.storage.from("chat-attachments").remove([uploadedAttachmentPath]);
+      }
+      setChatError(getChatErrorMessage(error));
+    } finally {
+      setChatActionBusy(false);
+    }
+  };
+  const startAudioCall = () =>
+    call.startCall(
+      selectedConversation,
+      "audio",
+      profileDisplayName,
+      authUser?.photoURL,
+      currentChatName,
+      currentChatPhoto,
+    );
+  const startVideoCall = () =>
+    call.startCall(
+      selectedConversation,
+      "video",
+      profileDisplayName,
+      authUser?.photoURL,
+      currentChatName,
+      currentChatPhoto,
+    );
   const handleSignUp = async (event) => {
     event.preventDefault();
     setAuthError("");
     const cleanUsername = username.trim();
     const cleanEmail = email.trim();
     if (!firebaseConfigured) {
-      setAuthError("Firebase is not configured. Add the web app values to .env.local and restart Vite.");
+      setAuthError("Supabase Auth is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env.local and restart Vite.");
       return;
     }
     if (!isValidUsername(cleanUsername)) {
@@ -729,16 +2173,24 @@ export default function App() {
     setAuthBusy(true);
     verificationNextPage.current = "onboarding";
     try {
-      const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-      await updateProfile(credential.user, { displayName: cleanUsername });
-      await sendEmailVerification(credential.user);
+      const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password, cleanUsername);
       setAuthUser(credential.user);
       setName(cleanUsername);
       verificationNextPage.current = "onboarding";
       setVerificationMessage(`We sent a verification link to ${cleanEmail}.`);
       navigate("verify");
     } catch (error) {
-      setAuthError(getAuthErrorMessage(error));
+      if (["over_email_send_rate_limit", "over_request_rate_limit"].includes(error?.code)) {
+        setAuthUser({ uid: "", email: cleanEmail, emailVerified: false, displayName: cleanUsername });
+        setName(cleanUsername);
+        verificationNextPage.current = "onboarding";
+        setVerificationMessage("The account request was received. If you already received a verification email, open it instead of requesting another.");
+        navigate("verify");
+      } else if (["email_exists", "user_already_exists"].includes(error?.code)) {
+        setAuthError("That email already has an account. Sign in instead.");
+      } else {
+        setAuthError(getAuthErrorMessage(error));
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -748,7 +2200,7 @@ export default function App() {
     setAuthError("");
     const cleanEmail = email.trim();
     if (!firebaseConfigured) {
-      setAuthError("Firebase is not configured. Add the web app values to .env.local and restart Vite.");
+      setAuthError("Supabase Auth is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env.local and restart Vite.");
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
@@ -761,7 +2213,6 @@ export default function App() {
       const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
       setAuthUser(credential.user);
       if (!credential.user.emailVerified) {
-        await sendEmailVerification(credential.user);
         verificationNextPage.current = "discovery";
         setVerificationMessage(`Verify your email address to continue. We sent a new link to ${cleanEmail}.`);
         navigate("verify");
@@ -770,7 +2221,14 @@ export default function App() {
         navigate("discovery");
       }
     } catch (error) {
-      setAuthError(getAuthErrorMessage(error));
+      if (error?.code === "email_not_confirmed") {
+        setAuthUser({ uid: "", email: cleanEmail, emailVerified: false, displayName: "" });
+        verificationNextPage.current = "discovery";
+        setVerificationMessage(`Confirm the verification link sent to ${cleanEmail}, then try signing in again.`);
+        navigate("verify");
+      } else {
+        setAuthError(getAuthErrorMessage(error));
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -778,7 +2236,7 @@ export default function App() {
   const handleSocialSignIn = async (providerName) => {
     setAuthError("");
     if (!firebaseConfigured) {
-      setAuthError("Firebase is not configured. Add the web app values to .env.local and restart Vite.");
+      setAuthError("Supabase Auth is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env.local and restart Vite.");
       setAuthMode("signin");
       navigate("auth");
       return;
@@ -799,7 +2257,6 @@ export default function App() {
       const user = result.user;
       setAuthUser(user);
       if (!user.emailVerified) {
-        await sendEmailVerification(user);
         verificationNextPage.current = "username";
         setVerificationMessage(`Verify your email address to continue. We sent a link to ${user.email}.`);
         navigate("verify");
@@ -851,15 +2308,11 @@ export default function App() {
   };
   const handleCheckVerification = async () => {
     setAuthError("");
-    if (!auth?.currentUser) {
-      setAuthError("Your sign-in session expired. Please sign in again.");
-      navigate("auth");
-      return;
-    }
     setAuthBusy(true);
     try {
-      await reload(auth.currentUser);
-      if (auth.currentUser.emailVerified) {
+      const checkedUser = auth?.currentUser || { emailVerified: false };
+      await reload(checkedUser);
+      if (auth.currentUser?.emailVerified || checkedUser.emailVerified) {
         await getIdToken(auth.currentUser, true);
         setAuthUser({
           uid: auth.currentUser.uid,
@@ -879,15 +2332,23 @@ export default function App() {
   };
   const handleResendVerification = async () => {
     setAuthError("");
-    if (!auth?.currentUser) {
-      setAuthError("Your sign-in session expired. Please sign in again.");
+    const now = Date.now();
+    if (now < verificationResendAt) {
+      const seconds = Math.ceil((verificationResendAt - now) / 1000);
+      setAuthError(`Please wait ${seconds} seconds before requesting another verification email.`);
+      return;
+    }
+    const resendEmail = auth?.currentUser?.email || authUser?.email || email.trim();
+    if (!resendEmail) {
+      setAuthError("Enter your email address first.");
       navigate("auth");
       return;
     }
     setAuthBusy(true);
     try {
-      await sendEmailVerification(auth.currentUser);
-      setVerificationMessage(`A new verification link was sent to ${auth.currentUser.email}.`);
+      await sendEmailVerification({ email: resendEmail });
+      setVerificationResendAt(Date.now() + 60_000);
+      setVerificationMessage(`A new verification link was sent to ${resendEmail}.`);
     } catch (error) {
       setAuthError(getAuthErrorMessage(error));
     } finally {
@@ -896,7 +2357,7 @@ export default function App() {
   };
   const handlePasswordReset = async () => {
     if (!firebaseConfigured || !auth) {
-      setAuthError("Firebase is not configured. Add the web app values to .env.local and restart Vite.");
+      setAuthError("Supabase Auth is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env.local and restart Vite.");
       return;
     }
     const cleanEmail = email.trim();
@@ -972,8 +2433,12 @@ export default function App() {
     }
   };
 
-  const appClass = `app-shell ${darkMode ? "dark" : ""}`;
-  const activeTab = page === "detail" ? "discovery" : page;
+  const appClass = `app-shell ${page !== "landing" ? "app-theme" : ""} ${page !== "landing" && darkMode ? "dark" : ""} ${page === "discovery" ? "discovery-home" : ""}`;
+  const activeTab = page === "detail"
+    ? "discovery"
+    : ["matches", "followers"].includes(page)
+      ? "profile"
+      : page;
 
   let content;
 
@@ -995,17 +2460,14 @@ export default function App() {
             </p>
             {!firebaseConfigured && (
               <div className="auth-info" role="status">
-                Firebase web app config is missing. Copy <code>.env.example</code> to{" "}
-                <code>.env.local</code>, add your Firebase Web App API key and App ID,
-                then restart Vite.
+                Supabase Auth is not configured. Copy <code>.env.example</code> to{" "}
+                <code>.env.local</code>, add your Supabase publishable key as{" "}
+                <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>, then restart Vite.
               </div>
             )}
             {authError && <p className="auth-error" role="alert">{authError}</p>}
             {verificationMessage && <p className="auth-success" role="status">{verificationMessage}</p>}
-            <form
-              onSubmit={signingUp ? handleSignUp : handleSignIn}
-              className="auth-form"
-            >
+            <form onSubmit={signingUp ? handleSignUp : handleSignIn} className="auth-form">
               {signingUp && (
                 <>
                   <label className="field-label" htmlFor="auth-username">Username</label>
@@ -1194,7 +2656,7 @@ export default function App() {
               onClick={handleResendVerification}
               disabled={authBusy}
             >
-              Resend verification email
+              {verificationResendAt > Date.now() ? "Verification email sent" : "Resend verification email"}
             </button>
             <p className="verify-hint">Check your spam folder if it’s not in your inbox.</p>
             <button className="text-button auth-back" onClick={handleSignOut}>
@@ -1349,9 +2811,43 @@ export default function App() {
           <section className="page-content discovery-content">
             <header className="discovery-toolbar">
               <div className="discovery-heading">
-                <h1 className="page-title">Discover</h1>
-                <p className="location-line"><MapPin size={14} /> Brooklyn, NY <span>·</span> 25 miles</p>
+                <h1>
+                  <span className="discovery-logo" aria-hidden="true">
+                    <Heart size={42} />
+                    <Crosshair size={20} />
+                  </span>
+                  CrushZone
+                </h1>
               </div>
+              <button
+                className="icon-button discovery-search-toggle"
+                type="button"
+                aria-label={showDiscoverySearch ? "Close profile search" : "Search profiles"}
+                aria-expanded={showDiscoverySearch}
+                onClick={() => {
+                  if (showDiscoverySearch) {
+                    setDiscoverySearch("");
+                    setFeedIndex(0);
+                    setDiscoveryHistory([]);
+                  }
+                  setShowDiscoverySearch(!showDiscoverySearch);
+                }}
+              >
+                {showDiscoverySearch ? <X size={21} /> : <Search size={21} />}
+              </button>
+              <button
+                className="icon-button notification-button"
+                onClick={() => navigate("likes")}
+                aria-label={`${notificationCount} notifications`}
+              >
+                <Bell size={22} />
+                <span className="notification-count" aria-label={`${notificationCount} unread notifications`}>
+                  {notificationCount > 99 ? "99+" : notificationCount}
+                </span>
+              </button>
+            </header>
+            <p className="discovery-tagline">Your crush, now in your zone</p>
+            {showDiscoverySearch && (
               <label className="discovery-search">
                 <Search size={17} aria-hidden="true" />
                 <input
@@ -1362,114 +2858,309 @@ export default function App() {
                   onChange={(event) => {
                     setDiscoverySearch(event.target.value);
                     setFeedIndex(0);
+                    setDiscoveryHistory([]);
                   }}
                 />
               </label>
-              <button
-                className="icon-button create-post-button"
-                onClick={() => setShowCreateComposer(true)}
-                aria-label="Create a post or video"
-              >
-                <Plus size={23} />
-              </button>
-            </header>
-            {matchingProfiles.length ? (
-              <>
-                <button className="discovery-photo" onClick={() => navigate("detail")} aria-label={`View ${currentProfile.name}'s profile`}>
-                  <img src={currentProfile.photo} alt={`${currentProfile.name}'s profile`} />
-                  <span className="verified-badge"><Check size={13} /></span>
-                </button>
-                <div className="profile-summary">
-                  <div className="profile-heading">
-                    <div>
-                      <h2>{currentProfile.name}, {currentProfile.age}</h2>
-                      <p>{currentProfile.bio}</p>
-                    </div>
-                    <button className="icon-button mini-arrow" onClick={() => navigate("detail")} aria-label="View profile">
-                      <ArrowRight size={19} />
+            )}
+            {discoveryProfiles.length > 0 && (
+              <section className="discovery-members" aria-label="Members to discover">
+                <div className="discovery-section-heading">
+                  <h2>Active Now</h2>
+                  <button type="button" onClick={() => navigate("shorts")}>
+                    Shorts <ChevronRight size={16} />
+                  </button>
+                </div>
+                <div className="discovery-member-list">
+                  {discoveryProfiles.map((profile) => (
+                    <button
+                      className="discovery-member"
+                      key={profile.id}
+                      type="button"
+                      onClick={() => showUserProfile(profile)}
+                      aria-label={`View ${profile.name}'s profile`}
+                    >
+                      <span className="discovery-member-avatar">
+                        {profile.photoURL ? (
+                          <img src={profile.photoURL} alt="" />
+                        ) : (
+                          profile.name.charAt(0).toUpperCase()
+                        )}
+                        <i className="community-online-dot" aria-label="Online" />
+                      </span>
+                      <span className="discovery-member-label">
+                        <span>{profile.name}</span>
+                        <small>{profile.age || 25}</small>
+                      </span>
                     </button>
-                  </div>
-                  <div className="profile-meta">
-                    <span><span className="online-dot" /> {currentProfile.distance}</span>
-                    <span className="tag-mini">♫ &nbsp;{currentProfile.interests[2]}</span>
+                  ))}
+                </div>
+              </section>
+            )}
+            <button className="discovery-likes-link" type="button" onClick={() => navigate("likes")}>
+              <span className="discovery-likes-icon"><Crosshair size={30} /></span>
+              <span>
+                <strong>Crush Radar</strong>
+                <span className="discovery-likes-meta">
+                  <small>5 people near you have a crush on you</small>
+                  <small className="discovery-likes-distance"><MapPin size={11} /> 500m away</small>
+                </span>
+              </span>
+              <span className="discovery-likes-view">View</span>
+            </button>
+            <div className="discovery-feature-heading">
+              <h2>Daily Crush For You</h2>
+            </div>
+            {discoveryLoading ? (
+              <div className="discovery-empty" role="status">Loading members…</div>
+            ) : discoveryError ? (
+              <div className="discovery-empty" role="alert">{discoveryError}</div>
+            ) : matchingProfiles.length ? (
+              <div className="discovery-card">
+                <div
+                  className="discovery-swipe-card"
+                  style={{
+                    transform: `translate3d(${discoverySwipeOffset}px, 0, 0) rotate(${discoverySwipeOffset * 0.025}deg)`,
+                    transition: discoverySwipeOffset ? "none" : "transform 180ms ease-out",
+                  }}
+                  onPointerDown={startDiscoverySwipe}
+                  onPointerMove={moveDiscoverySwipe}
+                  onPointerUp={endDiscoverySwipe}
+                  onPointerCancel={endDiscoverySwipe}
+                >
+                  <button
+                    className="discovery-photo"
+                    onClick={() => {
+                      if (discoveryDidSwipeRef.current) return;
+                      showUserProfile(currentProfile);
+                    }}
+                    aria-label={`View ${currentProfile.name}'s profile`}
+                  >
+                    {currentProfile.photoURL || currentProfile.photo ? (
+                      <img
+                        src={currentProfile.photoURL || currentProfile.photo}
+                        alt={`${currentProfile.name}'s profile`}
+                      />
+                    ) : (
+                      <span className="discovery-photo-fallback">
+                        {currentProfile.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                  </button>
+                  <div className="profile-summary">
+                    <div className="profile-heading">
+                      <div>
+                        <h2>
+                          {currentProfile.name}
+                          {currentProfile.age ? `, ${currentProfile.age}` : ""}
+                        </h2>
+                        <p className="location-line">
+                          <MapPin size={13} aria-hidden="true" />
+                          {currentProfile.city || "City"} · {currentProfile.distance || "2 km away"}
+                        </p>
+                      </div>
+                      <button className="icon-button mini-arrow" onClick={() => showUserProfile(currentProfile)} aria-label="View profile">
+                        <ArrowRight size={19} />
+                      </button>
+                    </div>
+                    <div className="profile-meta">
+                      <span><UserRound size={13} /> CrushZone member</span>
+                      {currentProfile.interests[2] && (
+                        <span className="tag-mini">♫ &nbsp;{currentProfile.interests[2]}</span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </>
+                <div className="discovery-actions">
+                  <button
+                    className="round-action rewind-action"
+                    aria-label="Back to previous profile"
+                    title="Back to previous profile"
+                    onClick={rewindProfile}
+                    disabled={!discoveryHistory.length}
+                  >
+                    <RotateCcw size={19} />
+                  </button>
+                  <button className="round-action pass-action" aria-label="Pass" onClick={advanceProfile}>
+                    <X size={25} />
+                  </button>
+                  <button className="round-action like-action" disabled={likeBusy} onClick={() => likeProfile(currentProfile)}>
+                    Send Crush <Heart size={19} />
+                  </button>
+                  <button className="round-action star-action" aria-label="View profile details" onClick={() => showUserProfile(currentProfile)}>
+                    <BookOpen size={22} />
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="discovery-empty">
                 <Search size={25} />
-                <strong>No profiles found</strong>
-                <span>Try another name or interest.</span>
+                <strong>
+                  {discoveryProfiles.length
+                    ? "No profiles found"
+                    : "No members to discover yet"}
+                </strong>
+                <span>
+                  {discoveryProfiles.length
+                    ? "Try another name or interest."
+                    : "More CrushZone members will appear here when they join."}
+                </span>
               </div>
             )}
           </section>
         </main>
         <div className="app-bottom">
-          {matchingProfiles.length > 0 && (
-            <div className="discovery-actions">
-              <button className="round-action pass-action" aria-label="Pass" onClick={advanceProfile}>
-                <X size={25} />
-              </button>
-              <button className="round-action like-action" aria-label="Like" onClick={() => navigate("match")}>
-                <Heart size={26} fill="currentColor" />
-              </button>
-              <button className="round-action star-action" aria-label="Super like" onClick={() => navigate("detail")}>
-                <Star size={23} fill="currentColor" />
-              </button>
-            </div>
-          )}
-          <BottomNavigation page={activeTab} navigate={navigate} />
+          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} />
         </div>
       </>
     );
   } else if (page === "detail") {
+    const creatorHandle = (detailProfile.username || detailProfile.name || "member").replace(/^@/, "");
+    const isOwnCreatorProfile = detailProfile.id === authUser?.uid;
+    const visibleProfileShorts = creatorProfileTab === "home"
+      ? profileShorts.slice(0, 3)
+      : profileShorts;
     content = (
       <>
         <main className="page-scroll">
-          <section className="page-content detail-content">
-            <header className="detail-toolbar">
-              <button className="icon-button" onClick={() => navigate("discovery")} aria-label="Back">
+          <section className="page-content creator-channel-page">
+            <header className="creator-channel-toolbar">
+              <button className="icon-button" onClick={closeUserProfile} aria-label="Back">
                 <ArrowLeft size={21} />
               </button>
-              <span>Profile</span>
+              <span>Creator</span>
               <button className="icon-button" aria-label="More options">
                 <MoreHorizontal size={22} />
               </button>
             </header>
-            <div className="detail-hero"><img src={currentProfile.photo} alt={`${currentProfile.name}`} /></div>
-            <div className="detail-name">
-              <h1>{currentProfile.name}, {currentProfile.age}</h1>
-              <span className="verified-check"><Check size={13} /></span>
+            <div className="creator-channel-banner">
+              {detailProfile.photoURL || detailProfile.photo ? (
+                <img src={detailProfile.photoURL || detailProfile.photo} alt="" />
+              ) : (
+                <span>{detailProfile.name.charAt(0).toUpperCase()}</span>
+              )}
+              <div />
             </div>
-            <p className="detail-location"><MapPin size={14} /> Brooklyn · {currentProfile.distance}</p>
-            <h2 className="section-title">A little about me</h2>
-            <p className="body-copy">
-              Big fan of slow Sunday mornings, trying every little café in the
-              city, and saying yes to a last-minute adventure. Tell me your
-              go-to karaoke song!
-            </p>
-            <h2 className="section-title">Things I’m into</h2>
-            <div className="detail-tags">
-              {currentProfile.interests.map((interest) => (
-                <span className="detail-tag" key={interest}>{interest}</span>
+            <section className="creator-channel-identity">
+              <div className="creator-channel-avatar">
+                {detailProfile.photoURL || detailProfile.photo ? (
+                  <img src={detailProfile.photoURL || detailProfile.photo} alt="" />
+                ) : (
+                  <span>{detailProfile.name.charAt(0).toUpperCase()}</span>
+                )}
+              </div>
+              <div className="creator-channel-copy">
+                <h1>{detailProfile.name}{detailProfile.age ? `, ${detailProfile.age}` : ""}</h1>
+                <p>@{creatorHandle} <span>·</span> {profileShorts.length} Shorts</p>
+              </div>
+            </section>
+            <div className="creator-channel-actions">
+              {isOwnCreatorProfile ? (
+                <button
+                  className="creator-follow-button following"
+                  type="button"
+                  onClick={() => navigate("profile")}
+                >
+                  Edit profile
+                </button>
+              ) : (
+                <button
+                  className={`creator-follow-button ${followingIds.has(detailProfile.id) ? "following" : ""}`}
+                  type="button"
+                  onClick={() => toggleFollow(detailProfile.id)}
+                  disabled={!detailProfile.id || followBusyId === detailProfile.id}
+                  aria-pressed={followingIds.has(detailProfile.id)}
+                >
+                  {followBusyId === detailProfile.id
+                    ? "Saving…"
+                    : followingIds.has(detailProfile.id) ? "Following" : "Follow"}
+                </button>
+              )}
+              {!isOwnCreatorProfile && !detailProfile.id && (
+                <p className="auth-error">This example profile cannot be followed.</p>
+              )}
+              {relationshipError && <p className="auth-error" role="alert">{relationshipError}</p>}
+            </div>
+            <nav className="creator-channel-tabs" aria-label="Creator content">
+              {[
+                ["home", "Home"],
+                ["shorts", "Shorts"],
+                ["about", "About"],
+              ].map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={creatorProfileTab === tab ? "active" : ""}
+                  aria-current={creatorProfileTab === tab ? "page" : undefined}
+                  onClick={() => setCreatorProfileTab(tab)}
+                >
+                  {label}
+                </button>
               ))}
-            </div>
-            <h2 className="section-title gallery-title">A few more moments</h2>
-            <div className="detail-gallery">
-              {[photos[(feedIndex + 1) % photos.length], photos[(feedIndex + 2) % photos.length]].map((photo) => (
-                <img src={photo} key={photo} alt="More profile moments" />
-              ))}
-            </div>
+            </nav>
+            {creatorProfileTab === "about" ? (
+              <section className="creator-about-section">
+                <h2>About</h2>
+                <p>{detailProfile.bio || "No description added yet."}</p>
+                {detailProfile.interests?.length > 0 && (
+                  <div className="detail-tags">
+                    {detailProfile.interests.map((interest) => (
+                      <span className="detail-tag" key={interest}>{interest}</span>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <section className="creator-shorts-section">
+                <header className="creator-content-heading">
+                  <h2>{creatorProfileTab === "home" ? "Latest Shorts" : "Shorts"}</h2>
+                  {creatorProfileTab === "home" && profileShorts.length > 3 && (
+                    <button type="button" onClick={() => setCreatorProfileTab("shorts")}>View all</button>
+                  )}
+                </header>
+                {profileShortsLoading ? (
+                  <p className="creator-content-status" role="status">Loading creator videos…</p>
+                ) : profileShortsError ? (
+                  <p className="creator-content-status" role="alert">{profileShortsError}</p>
+                ) : visibleProfileShorts.length ? (
+                  <div className="creator-video-grid">
+                    {visibleProfileShorts.map((video) => (
+                      <article className="creator-video-card" key={video.id}>
+                        <video
+                          src={video.src}
+                          poster={video.image || undefined}
+                          controls
+                          muted
+                          playsInline
+                          preload="metadata"
+                        />
+                        <p>{video.caption || "Short"}</p>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="creator-content-status">No Shorts posted yet.</p>
+                )}
+              </section>
+            )}
           </section>
         </main>
         <div className="app-bottom">
           <div className="detail-actions">
-            <button className="button button-outline" onClick={() => navigate("messages")}>
-              <MessageCircle size={17} /> Message
-            </button>
-            <button className="button button-pink" onClick={() => navigate("match")}>
-              <Heart size={17} fill="currentColor" /> Like
-            </button>
+            {!isOwnCreatorProfile && (
+              <>
+              <button
+                className="button button-outline"
+                onClick={() => messageDiscoveryProfile(detailProfile)}
+                disabled={chatBusy || !detailProfile.id}
+              >
+                <MessageCircle size={17} /> {chatBusy ? "Opening chat…" : "Message"}
+              </button>
+              <button className="button button-pink" disabled={likeBusy || !detailProfile.id} onClick={() => likeProfile(detailProfile)}>
+                <Heart size={17} fill="currentColor" /> Like
+              </button>
+              </>
+            )}
           </div>
           <BottomNavigation page="discovery" navigate={navigate} />
         </div>
@@ -1480,7 +3171,7 @@ export default function App() {
       <>
         <main className="page-scroll match-scroll">
           <section className="page-content match-content">
-            <button className="icon-button match-close" onClick={() => navigate("discovery")} aria-label="Close">
+            <button className="icon-button match-close" onClick={() => navigate(viewedProfile ? profileReturnPage : "discovery")} aria-label="Close">
               <X size={21} />
             </button>
             <div className="match-art">
@@ -1496,20 +3187,48 @@ export default function App() {
             </div>
             <p className="eyebrow">LOOK AT YOU TWO</p>
             <h1 className="match-title">It’s a Crush!</h1>
-            <p className="match-subtitle">You and {currentProfile.name} liked each other.</p>
+            <p className="match-subtitle">You and {detailProfile.name} liked each other.</p>
             <div className="match-avatars">
-              <img src={photos[1]} alt="Your profile" />
+              <button
+                className="match-avatar-link"
+                type="button"
+                onClick={() => showUserProfile({ id: authUser?.uid, name: profileDisplayName, photoURL: authUser?.photoURL })}
+                aria-label="View your profile"
+              >
+                <img src={photos[1]} alt="Your profile" />
+              </button>
               <span><Heart size={20} fill="currentColor" /></span>
-              <img src={currentProfile.photo} alt={currentProfile.name} />
+              <button
+                className="match-avatar-link"
+                type="button"
+                onClick={() => showUserProfile(detailProfile)}
+                aria-label={`View ${detailProfile.name}'s profile`}
+              >
+                {detailProfile.photoURL || detailProfile.photo ? (
+                  <img
+                    src={detailProfile.photoURL || detailProfile.photo}
+                    alt={detailProfile.name}
+                  />
+                ) : (
+                  <span className="match-profile-avatar-fallback">
+                    {detailProfile.name.charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </button>
             </div>
             <div className="match-note">That’s the start of something cute.</div>
           </section>
         </main>
         <div className="sticky-actions match-actions">
-          <button className="button button-primary" onClick={() => navigate("messages")}>
-            <MessageCircle size={18} fill="currentColor" /> Send a Message
+          <button
+            className="button button-primary"
+            onClick={() => messageDiscoveryProfile(detailProfile)}
+            disabled={chatBusy || !detailProfile.id}
+          >
+            <MessageCircle size={18} fill="currentColor" />
+            {chatBusy ? "Opening chat…" : "Send a Message"}
           </button>
-          <button className="button button-quiet" onClick={() => navigate("discovery")}>
+          <button className="button button-quiet" onClick={() => navigate(viewedProfile ? profileReturnPage : "discovery")}>
             Keep Browsing
           </button>
         </div>
@@ -1540,7 +3259,15 @@ export default function App() {
             </div>
           )}
           {!shortsLoading && !shortsError && shortVideos.length === 0 && (
-            <div className="shorts-status" role="status">No Shorts are available right now.</div>
+            <div className="shorts-status" role="status">
+              <p>No Shorts yet. Share a video with the community.</p>
+              <button
+                className="shorts-retry"
+                onClick={() => authUser?.emailVerified ? setShortUploadOpen(true) : openAuth("signin")}
+              >
+                Upload a video
+              </button>
+            </div>
           )}
           {shortVideos.map((video, index) => {
             const liked = Boolean(shortLikes[video.id]);
@@ -1575,13 +3302,23 @@ export default function App() {
                 <div className="shorts-overlay">
                   <header className="shorts-topbar">
                     <span>SHORTS</span>
-                    <button
-                      className="shorts-icon-button"
-                      onClick={() => setShortMuted((muted) => !muted)}
-                      aria-label={shortMuted ? "Unmute video" : "Mute video"}
-                    >
-                      {shortMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-                    </button>
+                    <div className="shorts-topbar-actions">
+                      <button
+                        className="shorts-icon-button"
+                        onClick={() => authUser?.emailVerified ? setShortUploadOpen(true) : openAuth("signin")}
+                        aria-label="Upload a Short"
+                        title="Upload a Short"
+                      >
+                        <Plus size={20} />
+                      </button>
+                      <button
+                        className="shorts-icon-button"
+                        onClick={() => setShortMuted((muted) => !muted)}
+                        aria-label={shortMuted ? "Unmute video" : "Mute video"}
+                      >
+                        {shortMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+                      </button>
+                    </div>
                   </header>
                   {index === activeShortIndex && (
                     <button
@@ -1595,26 +3332,25 @@ export default function App() {
                   <div className="shorts-bottom">
                     <div className="shorts-description">
                       <div className="shorts-creator">
-                        <img src={video.image} alt="" />
-                        <a
-                          className="shorts-creator-name"
-                          href={video.userUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          className="shorts-creator-profile"
+                          type="button"
+                          onClick={() => showUserProfile({
+                            id: video.ownerId,
+                            name: video.userName,
+                            username: video.userName,
+                            photoURL: video.image,
+                          }, { showOwnPublicProfile: true })}
+                          aria-label={`View ${video.userName}'s profile`}
                         >
+                          <img src={video.image || photos[0]} alt="" />
+                          <span className="shorts-creator-name">
                           {video.userName}
-                        </a>
-                        <span className="creator-follow">Follow</span>
+                          </span>
+                        </button>
                       </div>
-                      <p>Video by {video.userName}.</p>
-                      <a
-                        className="shorts-audio"
-                        href={video.pexelsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        View on Pexels
-                      </a>
+                      <p>{video.caption || `Shared by ${video.userName}.`}</p>
+                      <span className="shorts-audio">Shared on CrushZone</span>
                     </div>
                     <div className="shorts-actions">
                       <button
@@ -1628,7 +3364,7 @@ export default function App() {
                         aria-label={liked ? "Unlike video" : "Like video"}
                       >
                         <Heart size={27} fill={liked ? "currentColor" : "none"} />
-                        <span>{liked ? "1.3k" : "1.2k"}</span>
+                        <span>{liked ? "Liked" : "Like"}</span>
                       </button>
                       <button
                         className="shorts-action"
@@ -1636,12 +3372,22 @@ export default function App() {
                         aria-label="View comments"
                       >
                         <MessageCircle size={26} />
-                        <span>84</span>
+                        <span>Comments</span>
                       </button>
                       <button className="shorts-action" onClick={shareShort} aria-label="Share video">
                         <Share2 size={25} />
                         <span>Share</span>
                       </button>
+                      {video.ownerId === authUser?.uid && (
+                        <button
+                          className="shorts-action"
+                          onClick={() => deleteShort(video)}
+                          aria-label="Delete Short"
+                        >
+                          <Trash2 size={23} />
+                          <span>Delete</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1661,65 +3407,243 @@ export default function App() {
           <section className="page-content messages-content">
             <header className="screen-header">
               <h1 className="page-title">Messages</h1>
+              <button
+                className="icon-button messages-search-toggle"
+                type="button"
+                aria-label={showConversationSearch ? "Close conversation search" : "Search conversations"}
+                aria-expanded={showConversationSearch}
+                onClick={() => {
+                  if (showConversationSearch) {
+                    setShowConversationSearch(false);
+                    setChatFilter("");
+                  } else {
+                    setShowConversationSearch(true);
+                    window.setTimeout(() => conversationSearchRef.current?.focus(), 0);
+                  }
+                }}
+              >
+                {showConversationSearch ? <X size={20} /> : <Search size={20} />}
+              </button>
             </header>
-            <form className="new-chat-form" onSubmit={startPrivateChat}>
-              <label htmlFor="chat-username">Start a private chat</label>
-              <p>Find a member by their exact username.</p>
-              <div className="new-chat-input">
+            <section className="stories-strip" aria-label="Stories">
+              <div className="stories-strip-heading">
+                <strong>Stories</strong>
+                <span>Disappear after 24 hours</span>
+              </div>
+              <div className="stories-list">
+                <button
+                  className="story-person story-add"
+                  type="button"
+                  onClick={() => {
+                    setStoryError("");
+                    setStoryComposerOpen(true);
+                  }}
+                  aria-label="Add a story"
+                >
+                  <span className="story-avatar story-add-avatar">
+                    {authUser?.photoURL ? (
+                      <img src={authUser.photoURL} alt="" />
+                    ) : (
+                      <span>{profileDisplayName.charAt(0).toUpperCase()}</span>
+                    )}
+                    <i><Plus size={14} /></i>
+                  </span>
+                  <span>Your story</span>
+                </button>
+                {storyGroups.map((group) => {
+                  const latestStory = group.items[group.items.length - 1];
+                  const isOwnStory = group.ownerId === authUser?.uid;
+                  return (
+                    <div className="story-person" key={group.ownerId}>
+                      <button
+                        className="story-avatar-profile"
+                        type="button"
+                        onClick={() => showUserProfile({
+                          id: latestStory.ownerId,
+                          name: latestStory.ownerName,
+                          photoURL: latestStory.ownerPhotoURL,
+                        })}
+                        aria-label={`View ${isOwnStory ? "your" : latestStory.ownerName + "'s"} profile`}
+                      >
+                        <span className="story-avatar">
+                          {latestStory.ownerPhotoURL ? (
+                            <img src={latestStory.ownerPhotoURL} alt="" />
+                          ) : (
+                            <span>{(latestStory.ownerName || "C").charAt(0).toUpperCase()}</span>
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        className="story-view-open"
+                        type="button"
+                        onClick={() => openStory(group.ownerId)}
+                        aria-label={`View ${isOwnStory ? "your" : latestStory.ownerName + "'s"} story`}
+                      >
+                        {isOwnStory ? "Your story" : latestStory.ownerName || "Member"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+            {storyError && <p className="chat-error" role="alert">{storyError}</p>}
+            {chatError && <p className="chat-error" role="alert">{chatError}</p>}
+            {showConversationSearch && (
+              <div className="chat-filter-input">
+                <Search size={16} aria-hidden="true" />
                 <input
-                  id="chat-username"
-                  value={chatSearch}
-                  onChange={(event) => setChatSearch(event.target.value)}
-                  placeholder="Enter username"
+                  ref={conversationSearchRef}
+                  id="chat-filter"
+                  value={chatFilter}
+                  onChange={(event) => setChatFilter(event.target.value)}
+                  placeholder="Search"
                   autoComplete="off"
                 />
-                <button type="submit" disabled={chatBusy} aria-label="Find member">
-                  <Search size={18} />
+              </div>
+            )}
+            <div className="section-row">
+              <h2 className="section-title">
+                {showArchivedChats
+                  ? "Archived chats"
+                  : showUnreadOnly
+                    ? "Unread messages"
+                    : "Your conversations"}
+              </h2>
+              <div className="chat-list-tools">
+                {!showArchivedChats && (
+                  <button
+                    className={`chat-filter-toggle ${showUnreadOnly ? "active" : ""}`}
+                    type="button"
+                    aria-pressed={showUnreadOnly}
+                    onClick={() => setShowUnreadOnly((current) => !current)}
+                  >
+                    Unread
+                  </button>
+                )}
+                <button
+                  className="chat-filter-toggle"
+                  type="button"
+                  aria-pressed={showArchivedChats}
+                  onClick={() => {
+                    setShowArchivedChats((current) => !current);
+                    setShowUnreadOnly(false);
+                  }}
+                >
+                  {showArchivedChats ? "Show chats" : "Archived"}
                 </button>
               </div>
-            </form>
-            {chatError && <p className="chat-error" role="alert">{chatError}</p>}
-            <div className="section-row">
-              <h2 className="section-title">Your conversations</h2>
             </div>
             <div className="conversation-list">
-              {chatConversations.map((conversation) => {
-                const partnerId = conversation.members.find(
+              {filteredConversations.map((conversation) => {
+                const partnerId = conversation.members?.find(
                   (memberId) => memberId !== authUser?.uid,
                 );
                 const partnerName =
                   conversation.usernames?.[partnerId] || "CrushZone member";
+                const unread = isConversationUnread(conversation, authUser?.uid);
+                const pinned = Boolean(conversation.pinnedBy?.[authUser?.uid]);
+                const archived = Boolean(conversation.archivedBy?.[authUser?.uid]);
                 return (
-                  <button
-                    className="conversation-row"
+                  <div
+                    className={`conversation-row ${unread ? "has-unread" : ""}`}
                     key={conversation.id}
-                    onClick={() => openChat(conversation)}
                   >
-                    <span className="conversation-avatar fallback-avatar">
-                      {partnerName.charAt(0).toUpperCase()}
-                    </span>
-                    <span className="conversation-text">
-                      <strong>{partnerName}</strong>
-                      <span>{conversation.lastMessage || "Start the conversation"}</span>
-                    </span>
-                    <span className="conversation-time">
-                      {formatChatTime(conversation.updatedAt)}
-                    </span>
-                  </button>
+                    <button
+                      className="conversation-profile-link"
+                      type="button"
+                      onClick={() => showUserProfile({ id: partnerId, name: partnerName })}
+                      aria-label={`View ${partnerName}'s profile`}
+                    >
+                      <span className="conversation-avatar fallback-avatar">
+                        {partnerName.charAt(0).toUpperCase()}
+                      </span>
+                    </button>
+                    <div className={`conversation-text ${unread ? "is-unread" : ""}`}>
+                      <button
+                        className="conversation-profile-name"
+                        type="button"
+                        onClick={() => showUserProfile({ id: partnerId, name: partnerName })}
+                      >
+                        <strong>{partnerName}</strong>
+                      </button>
+                      <button
+                        className="conversation-open-preview"
+                        type="button"
+                        onClick={() => openChat(conversation)}
+                        aria-label={`Open chat with ${partnerName}`}
+                      >
+                        {conversation.lastMessage || "Start the conversation"}
+                      </button>
+                    </div>
+                    <button
+                      className="conversation-meta conversation-open-preview"
+                      type="button"
+                      onClick={() => openChat(conversation)}
+                      aria-label={`Open chat with ${partnerName}`}
+                    >
+                      <span className="conversation-time">
+                        {formatChatTime(conversation.updatedAt)}
+                      </span>
+                      {unread && (
+                        <span className="conversation-unread-count">
+                          {getUnreadMessageCount(conversation, authUser?.uid)}
+                        </span>
+                      )}
+                    </button>
+                    <div className="conversation-actions">
+                      <button
+                        type="button"
+                        aria-label={pinned ? "Unpin conversation" : "Pin conversation"}
+                        aria-pressed={pinned}
+                        title={pinned ? "Unpin conversation" : "Pin conversation"}
+                        onClick={() => toggleConversationPin(conversation)}
+                      >
+                        <Pin size={16} fill={pinned ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={archived ? "Restore conversation" : "Archive conversation"}
+                        title={archived ? "Restore conversation" : "Archive conversation"}
+                        onClick={() => toggleConversationArchive(conversation)}
+                      >
+                        <Archive size={16} />
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
-            {!chatBusy && chatConversations.length === 0 && !chatError && (
+            {!chatBusy && filteredConversations.length === 0 && !chatError && (
               <div className="empty-conversations">
                 <span className="empty-chat-icon"><MessageCircle size={23} /></span>
-                <strong>No conversations yet</strong>
-                <span>Search for a username above to start a private chat.</span>
+                <strong>
+                  {showArchivedChats
+                    ? "No archived chats"
+                    : showUnreadOnly
+                      ? "No unread conversations"
+                      : chatFilter
+                        ? "No matching conversations"
+                        : "No conversations yet"}
+                </strong>
+                <span>
+                  {showArchivedChats
+                    ? "Chats you archive will appear here."
+                    : showUnreadOnly
+                      ? "You’re all caught up."
+                      : chatFilter
+                        ? "Try a different name or message."
+                        : "Visit Discover and message someone to start a conversation."}
+                </span>
               </div>
             )}
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page="messages" navigate={navigate} />
+          <BottomNavigation
+            page="messages"
+            navigate={navigate}
+            unreadCount={unreadMessageCount}
+          />
         </div>
       </>
     );
@@ -1732,18 +3656,89 @@ export default function App() {
               <button className="icon-button" onClick={() => navigate("messages")} aria-label="Back to messages">
                 <ArrowLeft size={21} />
               </button>
-              <span className="chat-avatar-fallback">
-                {currentChatName.charAt(0).toUpperCase()}
-              </span>
+              <button
+                className="chat-avatar-button chat-avatar-fallback"
+                type="button"
+                onClick={() => showUserProfile({
+                  id: otherMemberId,
+                  name: currentChatName,
+                  photoURL: currentChatPhoto,
+                })}
+                aria-label={`View ${currentChatName}'s profile`}
+              >
+                {currentChatPhoto ? (
+                  <img src={currentChatPhoto} alt="" />
+                ) : (
+                  currentChatName.charAt(0).toUpperCase()
+                )}
+              </button>
               <div className="chat-header-copy">
                 <strong>{currentChatName}</strong>
-                <span><i /> Private conversation</span>
+                <span>Private conversation</span>
               </div>
-              <button className="icon-button chat-more" aria-label="More options">
+              <button
+                className="icon-button call-button"
+                type="button"
+                aria-label="Start audio call"
+                onClick={startAudioCall}
+                disabled={call.callState !== "idle"}
+              >
+                <Phone size={18} />
+              </button>
+              <button
+                className="icon-button call-button"
+                type="button"
+                aria-label="Start video call"
+                onClick={startVideoCall}
+                disabled={call.callState !== "idle"}
+              >
+                <Video size={18} />
+              </button>
+              <button
+                className="icon-button chat-more"
+                type="button"
+                aria-label="More options"
+                aria-expanded={showChatMenu}
+                onClick={() => setShowChatMenu((current) => !current)}
+              >
                 <MoreHorizontal size={22} />
               </button>
             </header>
-            <div className="chat-date">LIVE CHAT</div>
+            {showChatMenu && (
+              <div className="chat-menu" role="menu" aria-label="Conversation actions">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => toggleConversationPin(selectedConversation)}
+                  disabled={chatActionBusy}
+                >
+                  <Pin size={16} />
+                  {selectedConversation?.pinnedBy?.[authUser?.uid]
+                    ? "Unpin conversation"
+                    : "Pin conversation"}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={archiveSelectedConversation}
+                  disabled={chatActionBusy}
+                >
+                  <Archive size={16} />
+                  Archive for me
+                </button>
+                <button
+                  className="danger-action"
+                  type="button"
+                  role="menuitem"
+                  onClick={deleteSelectedConversation}
+                  disabled={chatActionBusy}
+                >
+                  <Trash2 size={16} />
+                  Delete for everyone
+                </button>
+              </div>
+            )}
+            <div className="chat-date">MESSAGES</div>
             {chatError && <p className="chat-error" role="alert">{chatError}</p>}
             {liveMessages.length === 0 && !chatError && (
               <div className="empty-chat">
@@ -1753,21 +3748,236 @@ export default function App() {
             )}
             {liveMessages.map((message) => {
               const isMine = message.senderId === authUser?.uid;
+              const messageTime = timestampMillis(message.createdAt);
+              const lastReadTime = timestampMillis(
+                selectedConversation?.lastReadAt?.[otherMemberId],
+              );
+              const lastDeliveredTime = timestampMillis(
+                selectedConversation?.lastDeliveredAt?.[otherMemberId],
+              );
+              const messageStatus = !isMine
+                ? ""
+                : lastReadTime >= messageTime && messageTime > 0
+                  ? "Read"
+                  : lastDeliveredTime >= messageTime && messageTime > 0
+                    ? "Delivered"
+                    : "Sent";
+              const repliedToMessage = liveMessages.find(
+                (item) => item.id === message.replyToMessageId,
+              );
               return (
-                <div className={`sent-message-group ${isMine ? "mine" : "theirs"}`} key={message.id}>
-                  <div className={`message-bubble ${isMine ? "sent" : "received"}`}>
-                    {message.text}
-                  </div>
-                  <span className={`message-time ${isMine ? "sent-time" : "received-time"}`}>
-                    {formatChatTime(message.createdAt)}
-                  </span>
-                </div>
+                <article
+                  className={`sent-message-group ${isMine ? "mine" : "theirs"}`}
+                  key={message.id}
+                  onPointerDown={(event) => startMessageLongPress(event, message)}
+                  onPointerUp={clearMessagePressTimer}
+                  onPointerCancel={clearMessagePressTimer}
+                  onPointerLeave={clearMessagePressTimer}
+                  onContextMenu={(event) => openMessageContextMenu(event, message)}
+                >
+                  {editingMessageId === message.id ? (
+                    <form
+                      className="message-edit-form"
+                      onSubmit={(event) => saveMessageEdit(event, message)}
+                    >
+                      <textarea
+                        value={editDraft}
+                        maxLength={2000}
+                        autoFocus
+                        aria-label="Edit message"
+                        onChange={(event) => setEditDraft(event.target.value)}
+                      />
+                      <div>
+                        <button type="submit" disabled={chatActionBusy || !editDraft.trim()}>
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMessageId("");
+                            setEditDraft("");
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className={`message-bubble ${isMine ? "sent" : "received"}`}>
+                        {message.replyToMessageId && (
+                          <div className="message-reply-quote">
+                            <strong>
+                              {repliedToMessage?.senderId === authUser?.uid
+                                ? "You"
+                                : currentChatName}
+                            </strong>
+                            <span>
+                              {repliedToMessage?.text || repliedToMessage?.attachment?.name || "Original message"}
+                            </span>
+                          </div>
+                        )}
+                        {message.text && <span>{message.text}</span>}
+                        {message.attachment?.contentType?.startsWith("image/") && (
+                          <a
+                            className="chat-attachment-image"
+                            href={message.attachment.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <img src={message.attachment.url} alt={message.attachment.name} />
+                          </a>
+                        )}
+                        {message.attachment?.contentType?.startsWith("video/") && (
+                          <video
+                            className="chat-attachment-video"
+                            src={message.attachment.url}
+                            controls
+                            preload="metadata"
+                          >
+                            Your browser cannot play this video.
+                          </video>
+                        )}
+                        {message.attachment?.contentType?.startsWith("audio/") && (
+                          <audio
+                            className="chat-attachment-audio"
+                            src={message.attachment.url}
+                            controls
+                            preload="metadata"
+                          >
+                            Your browser cannot play this audio.
+                          </audio>
+                        )}
+                        {message.attachment &&
+                          !message.attachment.contentType.startsWith("image/") &&
+                          !message.attachment.contentType.startsWith("video/") &&
+                          !message.attachment.contentType.startsWith("audio/") && (
+                            <a
+                              className="chat-attachment-file"
+                              href={message.attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <FileText size={18} />
+                              <span>{message.attachment.name}</span>
+                            </a>
+                          )}
+                      </div>
+                      <div className={`message-meta ${isMine ? "mine" : "theirs"}`}>
+                        <span className="message-time">
+                          {formatChatTime(message.createdAt)}
+                          {message.editedAt ? " · edited" : ""}
+                        </span>
+                        {isMine && <span className="message-status">{messageStatus}</span>}
+                      </div>
+                      {messageActionMenuId === message.id && (
+                        <div className="message-context-menu" role="menu" aria-label="Message actions">
+                          <button type="button" role="menuitem" onClick={() => replyToMessage(message)}>
+                            <Reply size={16} /> Reply
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setForwardingMessage(message);
+                              setMessageActionMenuId("");
+                            }}
+                          >
+                            <Forward size={16} /> Forward
+                          </button>
+                          <button type="button" role="menuitem" onClick={() => copyMessage(message)}>
+                            <Copy size={16} /> Copy
+                          </button>
+                          {isMine && message.text && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setEditingMessageId(message.id);
+                                setEditDraft(message.text);
+                                setMessageActionMenuId("");
+                              }}
+                            >
+                              <Pencil size={16} /> Edit
+                            </button>
+                          )}
+                          {isMine && (
+                            <button
+                              className="danger-action"
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMessageActionMenuId("");
+                                deleteOwnMessage(message);
+                              }}
+                              disabled={chatActionBusy}
+                            >
+                              <Trash2 size={16} /> Delete
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </article>
               );
             })}
           </section>
         </main>
         <form className="chat-composer" onSubmit={sendMessage}>
+          {replyingTo && (
+            <div className="reply-composer-preview">
+              <div>
+                <strong>
+                  {replyingTo.senderId === authUser?.uid ? "Replying to yourself" : `Replying to ${currentChatName}`}
+                </strong>
+                <span>{replyingTo.text || replyingTo.attachment?.name || "Attachment"}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Cancel reply"
+                onClick={() => setReplyingTo(null)}
+              >
+                <X size={17} />
+              </button>
+            </div>
+          )}
           <input
+            ref={chatAttachmentInput}
+            className="chat-attachment-input"
+            type="file"
+            accept="image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf"
+            onChange={selectChatAttachment}
+            aria-label="Choose an attachment"
+            disabled={chatSending || !selectedConversation}
+          />
+          {selectedAttachment && (
+            <div className="selected-chat-attachment">
+              <Paperclip size={14} />
+              <span>{selectedAttachment.name}</span>
+              <button
+                type="button"
+                aria-label="Remove attachment"
+                onClick={() => {
+                  setSelectedAttachment(null);
+                  if (chatAttachmentInput.current) chatAttachmentInput.current.value = "";
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
+          <button
+            className="composer-attach"
+            type="button"
+            aria-label="Attach a file"
+            onClick={() => chatAttachmentInput.current?.click()}
+            disabled={chatSending || !selectedConversation}
+          >
+            <Paperclip size={19} />
+          </button>
+          <input
+            ref={messageComposerRef}
             value={messageDraft}
             onChange={(event) => setMessageDraft(event.target.value)}
             placeholder="Write a message..."
@@ -1779,11 +3989,63 @@ export default function App() {
             className="composer-send"
             type="submit"
             aria-label="Send message"
-            disabled={chatSending || !selectedConversation}
+            disabled={
+              chatSending ||
+              !selectedConversation ||
+              (!messageDraft.trim() && !selectedAttachment)
+            }
           >
             <Send size={18} />
           </button>
         </form>
+        {forwardingMessage && (
+          <div className="story-composer-backdrop">
+            <section
+              className="story-composer forward-message-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="forward-message-title"
+            >
+              <header className="composer-header">
+                <div>
+                  <p className="eyebrow">SHARE A MESSAGE</p>
+                  <h2 id="forward-message-title">Forward to</h2>
+                </div>
+                <button
+                  className="icon-button"
+                  type="button"
+                  onClick={() => setForwardingMessage(null)}
+                  aria-label="Close forward dialog"
+                >
+                  <X size={21} />
+                </button>
+              </header>
+              <div className="forward-chat-list">
+                {chatConversations
+                  .filter((conversation) => conversation.id !== selectedConversation?.id)
+                  .map((conversation) => {
+                    const recipientId = conversation.members.find((id) => id !== authUser?.uid);
+                    const recipientName = conversation.usernames?.[recipientId] || "CrushZone member";
+                    return (
+                      <button
+                        key={conversation.id}
+                        type="button"
+                        onClick={() => forwardMessageToConversation(conversation)}
+                        disabled={chatActionBusy}
+                      >
+                        <span className="forward-chat-avatar">{recipientName.charAt(0).toUpperCase()}</span>
+                        <span>{recipientName}</span>
+                        <Forward size={16} />
+                      </button>
+                    );
+                  })}
+                {!chatConversations.some((conversation) => conversation.id !== selectedConversation?.id) && (
+                  <p className="forward-chat-empty">No other chats are available to forward to.</p>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
       </>
     );
   } else if (page === "likes") {
@@ -1792,27 +4054,26 @@ export default function App() {
         <main className="page-scroll">
           <section className="page-content likes-content">
             <h1 className="page-title">Likes You</h1>
-            <p className="page-subtitle">Your next crush might be right here.</p>
+            <p className="page-subtitle">Members who liked your profile.</p>
+            {likesLoading && <p role="status">Loading likes…</p>}
+            {likesError && <p className="auth-error" role="alert">{likesError}</p>}
+            {!likesLoading && !likesError && !incomingLikes.length && (
+              <p>No likes yet.</p>
+            )}
             <div className="likes-grid">
-              {[
-                { name: "Nina", age: 26, photo: photos[2] },
-                { name: "Chris", age: 28, photo: photos[0] },
-                { name: "Lena", age: 24, photo: photos[3] },
-                { name: "Jamie", age: 27, photo: photos[1] },
-                { name: "Robin", age: 25, photo: photos[2] },
-                { name: "Taylor", age: 29, photo: photos[0] },
-              ].map((person, index) => (
+              {incomingLikes.map((person) => (
                 <button
                   className="like-card"
-                  key={`${person.name}-${index}`}
-                  onClick={() => {
-                    setFeedIndex(index % profiles.length);
-                    navigate("detail");
-                  }}
+                  key={person.id}
+                  onClick={() => showUserProfile(person)}
                 >
-                  <img src={person.photo} alt={`${person.name}'s profile`} />
+                  {person.photoURL ? (
+                    <img src={person.photoURL} alt={`${person.username}'s profile`} />
+                  ) : (
+                    <span className="like-card-avatar">{person.username.charAt(0).toUpperCase()}</span>
+                  )}
                   <span className="like-card-caption">
-                    <strong>{person.name}, {person.age}</strong>
+                    <strong>{person.username}</strong>
                     <Heart size={17} fill="currentColor" />
                   </span>
                 </button>
@@ -1829,129 +4090,383 @@ export default function App() {
     content = (
       <>
         <main className="page-scroll">
-          <section className="page-content edit-profile-content">
-            <header className="screen-header">
+          <section className="page-content profile-content">
+            <header className="profile-header">
               <div>
-                <h1 className="page-title">My Profile</h1>
-                <p className="page-subtitle">Make your profile feel like you.</p>
+                <p className="profile-eyebrow">YOUR SPACE</p>
+                <p className="profile-welcome">My profile</p>
               </div>
               <button className="icon-button soft-icon" onClick={() => navigate("settings")} aria-label="Settings">
                 <Settings size={19} />
               </button>
             </header>
-            <div className="photo-editor">
-              <div className="profile-photo-slot">
+            <div className="profile-cover">
+              {authUser?.photoURL ? (
+                <img className="profile-cover-image" src={authUser.photoURL} alt={`${profileDisplayName}'s profile`} />
+              ) : (
+                <div className="profile-cover-fallback" aria-hidden="true">
+                  {profileDisplayName.charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="profile-cover-shade" />
+              <div className="profile-photo-actions">
                 <button
-                  className="edit-photo"
+                  className="profile-photo-action"
                   type="button"
                   onClick={() => profilePhotoInput.current?.click()}
                   aria-label={authUser?.photoURL ? "Change profile picture" : "Upload profile picture"}
                   disabled={profilePhotoBusy}
                 >
-                  {authUser?.photoURL ? (
-                    <img src={authUser.photoURL} alt="Your profile picture" />
-                  ) : (
-                    <ImagePlus size={24} />
-                  )}
-                  {profilePhotoBusy && <span className="photo-uploading">Saving…</span>}
+                  <ImagePlus size={16} />
+                  {profilePhotoBusy ? "Saving…" : authUser?.photoURL ? "Change photo" : "Add photo"}
                 </button>
                 {authUser?.photoURL && (
                   <button
-                    className="photo-delete-button"
+                    className="profile-photo-action profile-photo-delete"
                     type="button"
                     onClick={removeProfilePhoto}
                     aria-label="Delete profile picture"
                     disabled={profilePhotoBusy}
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={15} />
                   </button>
                 )}
-                <input
-                  ref={profilePhotoInput}
-                  className="visually-hidden"
-                  type="file"
-                  accept="image/*"
-                  onChange={uploadProfilePhoto}
-                  aria-label="Choose a profile picture"
+              </div>
+              <input
+                ref={profilePhotoInput}
+                className="visually-hidden"
+                type="file"
+                accept="image/*"
+                onChange={uploadProfilePhoto}
+                aria-label="Choose a profile picture"
+              />
+            </div>
+            <div className="profile-summary-card">
+              <div className="profile-identity">
+                <div>
+                  <h1>{profileDisplayName}, {profileAge}</h1>
+                  <p><MapPin size={15} /> Brooklyn, NY</p>
+                </div>
+                {authUser?.emailVerified && (
+                  <span className="profile-verified" aria-label="Verified account">
+                    <Check size={14} />
+                  </span>
+                )}
+              </div>
+              <div className="profile-stats" aria-label="Profile connections">
+                <button
+                  type="button"
+                  className="profile-stat"
+                  onClick={() => navigate("matches")}
+                  aria-label={`View ${matchedConversations.length} matches`}
+                >
+                  <strong>{matchedConversations.length}</strong><span>Matches</span>
+                </button>
+                <div><strong>—</strong><span>Likes</span></div>
+                <button
+                  type="button"
+                  className="profile-stat"
+                  onClick={() => {
+                    setConnectionsTab("followers");
+                    navigate("followers");
+                  }}
+                  aria-label={`View ${followers.length} followers`}
+                >
+                  <strong>{connectionsLoading ? "…" : followers.length}</strong>
+                  <span>Followers</span>
+                </button>
+              </div>
+            </div>
+            <section className="profile-section">
+              <div className="profile-section-heading">
+                <h2>Interests</h2>
+                <button className="text-link" onClick={() => navigate("onboarding")}>Edit</button>
+              </div>
+              <div className="profile-interest-list">
+                {selectedInterests.map((interest) => {
+                  const InterestIcon = getInterestIcon(interest);
+                  return (
+                    <span className="profile-interest" key={interest}>
+                      <InterestIcon size={15} />
+                      {interest}
+                    </span>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="profile-section profile-account-section">
+              <h2>Account</h2>
+              <div className="profile-account-list">
+                <button className="setting-link" onClick={() => navigate("settings")}>
+                  <span className="setting-icon blue-icon"><Shield size={18} /></span>
+                  <span className="setting-copy"><strong>Privacy</strong><small>Control who can see your profile</small></span>
+                  <ChevronRight size={18} />
+                </button>
+                <button className="setting-link" onClick={() => navigate("settings")}>
+                  <span className="setting-icon pink-icon"><Bell size={18} /></span>
+                  <span className="setting-copy"><strong>Notifications</strong><small>Likes, matches, and messages</small></span>
+                  <ChevronRight size={18} />
+                </button>
+                <button className="setting-link" onClick={() => showNotice("Premium is coming soon.")}>
+                  <span className="setting-icon yellow-icon"><Sparkles size={18} /></span>
+                  <span className="setting-copy"><strong>Connect Premium</strong><small>Get more out of CrushZone</small></span>
+                  <ChevronRight size={18} />
+                </button>
+                <button className="setting-link danger-link" onClick={handleSignOut}>
+                  <span className="setting-icon pink-icon"><ArrowLeft size={18} /></span>
+                  <span className="setting-copy"><strong>Log out</strong></span>
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+            </section>
+            <details className="profile-edit-details">
+              <summary><Pencil size={16} /> Edit profile details</summary>
+              <div className="profile-edit-form">
+                <label className="field-label" htmlFor="edit-name">Name</label>
+                <div className="name-age-row">
+                  <input
+                    id="edit-name"
+                    className="text-field"
+                    value={name || authUser?.displayName || "Alex"}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                  <span className="age-pill">{profileAge}</span>
+                </div>
+                <label className="field-label" htmlFor="edit-bio">About me</label>
+                <textarea
+                  id="edit-bio"
+                  className="text-field bio-field"
+                  rows="3"
+                  value={bio}
+                  onChange={(event) => setBio(event.target.value)}
                 />
+                <div className="label-with-count">
+                  <label className="field-label">My interests</label>
+                  <button className="text-link" onClick={() => navigate("onboarding")}>Edit</button>
+                </div>
+                <h2 className="section-title preferences-title">Discovery preferences</h2>
+                <div className="preference-label">
+                  <span>Age range</span><strong>{ageRange[0]} – {ageRange[1]}</strong>
+                </div>
+                <div className="range-pair">
+                  <input
+                    type="range"
+                    min="18"
+                    max={ageRange[1] - 1}
+                    value={ageRange[0]}
+                    onChange={(event) => setAgeRange([Number(event.target.value), ageRange[1]])}
+                    aria-label="Minimum age"
+                  />
+                  <input
+                    type="range"
+                    min={ageRange[0] + 1}
+                    max="60"
+                    value={ageRange[1]}
+                    onChange={(event) => setAgeRange([ageRange[0], Number(event.target.value)])}
+                    aria-label="Maximum age"
+                  />
+                </div>
+                <div className="preference-label">
+                  <span>Maximum distance</span><strong>{distance} miles</strong>
+                </div>
+                <input
+                  className="single-range"
+                  type="range"
+                  min="1"
+                  max="100"
+                  value={distance}
+                  onChange={(event) => setDistance(Number(event.target.value))}
+                  aria-label="Maximum distance"
+                />
+                <button className="button button-primary profile-save-button" onClick={() => showNotice("Your profile has been updated.")}>
+                  Save Changes
+                </button>
               </div>
-              <div className="edit-photo" aria-hidden="true">
-                <img src={photos[1]} alt="" />
-              </div>
-              <div className="edit-photo photo-placeholder" aria-hidden="true">
-                <ImagePlus size={24} />
-              </div>
-            </div>
-            <label className="field-label" htmlFor="edit-name">Name</label>
-            <div className="name-age-row">
-              <input
-                id="edit-name"
-                className="text-field"
-                value={name || "Alex"}
-                onChange={(event) => setName(event.target.value)}
-              />
-              <span className="age-pill">27</span>
-            </div>
-            <label className="field-label" htmlFor="edit-bio">About me</label>
-            <textarea
-              id="edit-bio"
-              className="text-field bio-field"
-              rows="3"
-              value={bio}
-              onChange={(event) => setBio(event.target.value)}
-            />
-            <div className="label-with-count">
-              <label className="field-label">My interests</label>
-              <button className="text-link" onClick={() => navigate("onboarding")}>Edit</button>
-            </div>
-            <div className="profile-interest-list">
-              {selectedInterests.map((interest) => (
-                <span className="profile-interest" key={interest}>{interest}</span>
-              ))}
-            </div>
-            <h2 className="section-title preferences-title">Discovery preferences</h2>
-            <div className="preference-label">
-              <span>Age range</span><strong>{ageRange[0]} – {ageRange[1]}</strong>
-            </div>
-            <div className="range-pair">
-              <input
-                type="range"
-                min="18"
-                max={ageRange[1] - 1}
-                value={ageRange[0]}
-                onChange={(event) => setAgeRange([Number(event.target.value), ageRange[1]])}
-                aria-label="Minimum age"
-              />
-              <input
-                type="range"
-                min={ageRange[0] + 1}
-                max="60"
-                value={ageRange[1]}
-                onChange={(event) => setAgeRange([ageRange[0], Number(event.target.value)])}
-                aria-label="Maximum age"
-              />
-            </div>
-            <div className="preference-label">
-              <span>Maximum distance</span><strong>{distance} miles</strong>
-            </div>
-            <input
-              className="single-range"
-              type="range"
-              min="1"
-              max="100"
-              value={distance}
-              onChange={(event) => setDistance(Number(event.target.value))}
-              aria-label="Maximum distance"
-            />
+            </details>
           </section>
         </main>
         <div className="app-bottom">
-          <div className="save-profile">
-            <button className="button button-primary" onClick={() => showNotice("Your profile has been updated.")}>
-              Save Changes
-            </button>
-          </div>
           <BottomNavigation page="profile" navigate={navigate} />
+        </div>
+      </>
+    );
+  } else if (page === "matches") {
+    content = (
+      <>
+        <main className="page-scroll">
+          <section className="page-content connections-content">
+            <header className="connections-header">
+              <button className="icon-button" onClick={() => navigate("profile")} aria-label="Back to profile">
+                <ArrowLeft size={21} />
+              </button>
+              <div>
+                <h1 className="page-title">Matches</h1>
+                <p className="page-subtitle">People you’ve started a connection with.</p>
+              </div>
+            </header>
+            {chatError && <p className="auth-error" role="alert">{chatError}</p>}
+            {relationshipError && <p className="auth-error" role="alert">{relationshipError}</p>}
+            {matchedConversations.length ? (
+              <div className="connection-list">
+                {matchedConversations.map((conversation) => {
+                  const partnerId = conversation.members?.find(
+                    (memberId) => memberId !== authUser?.uid,
+                  );
+                  const partnerName =
+                    conversation.usernames?.[partnerId] || "CrushZone member";
+                  const isFollowing = followingIds.has(partnerId);
+                  return (
+                    <article className="connection-card" key={conversation.id}>
+                      <button
+                        className="connection-person connection-profile-link"
+                        type="button"
+                        onClick={() => showUserProfile({ id: partnerId, name: partnerName })}
+                        aria-label={`View ${partnerName}'s profile`}
+                      >
+                        <span className="connection-avatar" aria-hidden="true">
+                          {partnerName.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="connection-copy">
+                          <strong>{partnerName}</strong>
+                          <small>Connected on CrushZone</small>
+                        </span>
+                      </button>
+                      <div className="connection-actions">
+                        <button
+                          className="connection-button"
+                          onClick={() => openChat(conversation)}
+                        >
+                          Message
+                        </button>
+                        <button
+                          className="connection-button connection-follow-button"
+                          onClick={() => toggleFollow(partnerId)}
+                          disabled={followBusyId === partnerId}
+                        >
+                          {followBusyId === partnerId
+                            ? "Saving…"
+                            : isFollowing
+                              ? "Unfollow"
+                              : "Follow"}
+                        </button>
+                        <button
+                          className="connection-button connection-danger-button"
+                          onClick={() => unmatch(conversation)}
+                          disabled={unmatchBusyId === conversation.id}
+                        >
+                          {unmatchBusyId === conversation.id ? "Unmatching…" : "Unmatch"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="connections-empty">
+                <Heart size={25} />
+                <strong>No matches yet</strong>
+                <span>Your conversations with other members will appear here.</span>
+              </div>
+            )}
+          </section>
+        </main>
+        <div className="app-bottom">
+          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} />
+        </div>
+      </>
+    );
+  } else if (page === "followers") {
+    const connectionPeople =
+      connectionsTab === "followers" ? followers : following;
+    const isConnectionListLoading =
+      connectionsTab === "followers" ? connectionsLoading : followingLoading;
+    content = (
+      <>
+        <main className="page-scroll">
+          <section className="page-content connections-content">
+            <header className="connections-header">
+              <button className="icon-button" onClick={() => navigate("profile")} aria-label="Back to profile">
+                <ArrowLeft size={21} />
+              </button>
+              <div>
+                <h1 className="page-title">Followers</h1>
+                <p className="page-subtitle">Your people, all in one place.</p>
+              </div>
+            </header>
+            <div className="connection-tabs" role="tablist" aria-label="Followers and following">
+              <button
+                role="tab"
+                aria-selected={connectionsTab === "followers"}
+                className={connectionsTab === "followers" ? "active" : ""}
+                onClick={() => setConnectionsTab("followers")}
+              >
+                Followers <span>{followers.length}</span>
+              </button>
+              <button
+                role="tab"
+                aria-selected={connectionsTab === "following"}
+                className={connectionsTab === "following" ? "active" : ""}
+                onClick={() => setConnectionsTab("following")}
+              >
+                Following <span>{following.length}</span>
+              </button>
+            </div>
+            {relationshipError && <p className="auth-error" role="alert">{relationshipError}</p>}
+            {isConnectionListLoading ? (
+              <p className="connections-loading" role="status">Loading connections…</p>
+            ) : connectionPeople.length ? (
+              <div className="connection-list">
+                {connectionPeople.map((person) => {
+                  const isFollowing = followingIds.has(person.id);
+                  return (
+                    <article className="connection-card follower-card" key={person.id}>
+                      <button
+                        className="connection-person connection-profile-link"
+                        type="button"
+                        onClick={() => showUserProfile(person)}
+                        aria-label={`View ${person.username}'s profile`}
+                      >
+                        <span className="connection-avatar" aria-hidden="true">
+                          {person.username.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="connection-copy">
+                          <strong>{person.username}</strong>
+                          <small>{connectionsTab === "followers" ? "Follows you" : "You follow"}</small>
+                        </span>
+                      </button>
+                      <button
+                        className={`connection-button ${isFollowing ? "connection-follow-button" : ""}`}
+                        onClick={() => toggleFollow(person.id)}
+                        disabled={followBusyId === person.id}
+                        aria-pressed={isFollowing}
+                      >
+                        {followBusyId === person.id
+                          ? "Saving…"
+                          : isFollowing
+                            ? "Unfollow"
+                            : connectionsTab === "followers"
+                              ? "Follow back"
+                              : "Follow"}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="connections-empty">
+                <UserRound size={25} />
+                <strong>{connectionsTab === "followers" ? "No followers yet" : "You’re not following anyone yet"}</strong>
+                <span>
+                  {connectionsTab === "followers"
+                    ? "People who follow you will appear here."
+                    : "People you follow will appear here. You can follow a match from their list."}
+                </span>
+              </div>
+            )}
+          </section>
+        </main>
+        <div className="app-bottom">
+          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} />
         </div>
       </>
     );
@@ -2101,6 +4616,370 @@ export default function App() {
               </button>
             </form>
           </section>
+        </div>
+      )}
+      {shortUploadOpen && (
+        <div className="story-composer-backdrop">
+          <section
+            className="story-composer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="short-upload-title"
+          >
+            <header className="composer-header">
+              <div>
+                <p className="eyebrow">A VIDEO, SHARED</p>
+                <h2 id="short-upload-title">Post a Short</h2>
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                onClick={() => {
+                  setShortUploadOpen(false);
+                  setShortUploadError("");
+                }}
+                aria-label="Close Short composer"
+                disabled={shortUploadBusy}
+              >
+                <X size={21} />
+              </button>
+            </header>
+            <form onSubmit={uploadShort}>
+              <button
+                className="story-upload-picker"
+                type="button"
+                onClick={() => shortUploadInput.current?.click()}
+                disabled={shortUploadBusy}
+              >
+                <Video size={22} />
+                <span>{shortUploadFile?.name || "Choose a video"}</span>
+              </button>
+              <input
+                ref={shortUploadInput}
+                className="visually-hidden"
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime"
+                onChange={selectShortVideo}
+                aria-label="Choose a Short video"
+              />
+              <label className="sr-only" htmlFor="short-caption">Add a caption</label>
+              <textarea
+                id="short-caption"
+                className="composer-caption"
+                placeholder="Add a caption (optional)"
+                maxLength={240}
+                value={shortUploadCaption}
+                onChange={(event) => setShortUploadCaption(event.target.value)}
+                disabled={shortUploadBusy}
+              />
+              <p className="story-expiry-note">MP4, WebM, or MOV videos up to 50 MB.</p>
+              {shortUploadError && <p className="chat-error" role="alert">{shortUploadError}</p>}
+              <button
+                className="button button-primary composer-submit"
+                type="submit"
+                disabled={shortUploadBusy}
+              >
+                {shortUploadBusy ? "Uploading…" : "Post Short"}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+      {storyComposerOpen && (
+        <div className="story-composer-backdrop">
+          <section
+            className="story-composer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="story-composer-title"
+          >
+            <header className="composer-header">
+              <div>
+                <p className="eyebrow">A MOMENT, SHARED</p>
+                <h2 id="story-composer-title">Add to your story</h2>
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                onClick={() => {
+                  setStoryComposerOpen(false);
+                  setStoryError("");
+                }}
+                aria-label="Close story composer"
+                disabled={storyBusy}
+              >
+                <X size={21} />
+              </button>
+            </header>
+            <form onSubmit={shareStory}>
+              <button
+                className="story-upload-picker"
+                type="button"
+                onClick={() => storyFileInput.current?.click()}
+                disabled={storyBusy}
+              >
+                <ImagePlus size={22} />
+                <span>{storyFile?.name || "Choose a photo or video"}</span>
+              </button>
+              <input
+                ref={storyFileInput}
+                className="visually-hidden"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                onChange={selectStoryFile}
+                aria-label="Choose a story photo or video"
+              />
+              <label className="sr-only" htmlFor="story-caption">Add a caption</label>
+              <textarea
+                id="story-caption"
+                className="composer-caption"
+                placeholder="Add a caption (optional)"
+                maxLength={240}
+                value={storyCaption}
+                onChange={(event) => setStoryCaption(event.target.value)}
+                disabled={storyBusy}
+              />
+              <p className="story-expiry-note">Photos and videos are up to 25 MB and expire after 24 hours.</p>
+              {storyError && <p className="chat-error" role="alert">{storyError}</p>}
+              <button
+                className="button button-primary composer-submit"
+                type="submit"
+                disabled={storyBusy}
+              >
+                {storyBusy ? "Uploading…" : "Share story"}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+      {storyViewer && activeStory && (
+        <div
+          className="story-viewer-backdrop"
+          role="presentation"
+          onClick={() => setStoryViewer(null)}
+        >
+          <section
+            className="story-viewer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${activeStory.ownerName || "Member"}'s story`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="story-progress">
+              {storyViewerGroup.items.map((item, index) => (
+                <span
+                  className={index <= storyViewer.index ? "viewed" : ""}
+                  key={item.id}
+                />
+              ))}
+            </div>
+            <header className="story-viewer-header">
+              <button
+                className="story-viewer-owner"
+                type="button"
+                onClick={() => showUserProfile({
+                  id: activeStory.ownerId,
+                  name: activeStory.ownerName,
+                  photoURL: activeStory.ownerPhotoURL,
+                })}
+                aria-label={`View ${activeStory.ownerName || "Member"}'s profile`}
+              >
+                <span className="story-viewer-avatar">
+                  {activeStory.ownerPhotoURL ? (
+                    <img src={activeStory.ownerPhotoURL} alt="" />
+                  ) : (
+                    (activeStory.ownerName || "C").charAt(0).toUpperCase()
+                  )}
+                </span>
+                <strong>
+                  {activeStory.ownerId === authUser?.uid
+                    ? "Your story"
+                    : activeStory.ownerName || "CrushZone member"}
+                </strong>
+              </button>
+              <button
+                className="story-viewer-close"
+                type="button"
+                onClick={() => setStoryViewer(null)}
+                aria-label="Close story"
+              >
+                <X size={20} />
+              </button>
+            </header>
+            <div className="story-media">
+              {activeStory.mediaType === "video" ? (
+                <video src={activeStory.mediaUrl} autoPlay controls playsInline />
+              ) : (
+                <img src={activeStory.mediaUrl} alt={activeStory.caption || "Story"} />
+              )}
+              {activeStory.caption && (
+                <p className="story-caption">{activeStory.caption}</p>
+              )}
+            </div>
+            <button
+              className="story-step story-step-previous"
+              type="button"
+              onClick={() => moveStory(-1)}
+              aria-label="Previous story"
+            />
+            <button
+              className="story-step story-step-next"
+              type="button"
+              onClick={() => moveStory(1)}
+              aria-label="Next story"
+            />
+          </section>
+        </div>
+      )}
+      {showChatPhotoViewer && page === "chat" && (
+        <div
+          className="photo-viewer-backdrop"
+          role="presentation"
+          onClick={() => setShowChatPhotoViewer(false)}
+        >
+          <section
+            className="photo-viewer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${currentChatName}'s profile photo`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              className="photo-viewer-close"
+              type="button"
+              onClick={() => setShowChatPhotoViewer(false)}
+              aria-label="Close profile photo"
+            >
+              <X size={22} />
+            </button>
+            {currentChatPhoto ? (
+              <img src={currentChatPhoto} alt={`${currentChatName}'s profile`} />
+            ) : (
+              <span className="photo-viewer-fallback">
+                {currentChatName.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <strong>{currentChatName}</strong>
+          </section>
+        </div>
+      )}
+      {call.callState !== "idle" && (
+        <div className="call-overlay">
+          <section
+            className={`call-dialog ${call.activeCall?.callType === "video" ? "video-call-dialog" : ""}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="call-dialog-title"
+          >
+            <header className="call-dialog-header">
+              <span className="call-peer-avatar">
+                {callPeerPhoto ? (
+                  <img src={callPeerPhoto} alt="" />
+                ) : (
+                  callPeerName.charAt(0).toUpperCase()
+                )}
+              </span>
+              <div>
+                <h2 id="call-dialog-title">{callPeerName}</h2>
+                <p>
+                  {call.callState === "incoming"
+                    ? `Incoming ${call.activeCall?.callType || "audio"} call`
+                    : call.callState === "active"
+                      ? "Connected"
+                      : call.callState === "requesting"
+                        ? "Requesting microphone and camera…"
+                        : call.callState === "ringing"
+                          ? "Calling…"
+                          : "Connecting…"}
+                </p>
+              </div>
+            </header>
+            {call.activeCall?.callType === "video" && (
+              <div className="call-video-stage">
+                <video
+                  ref={remoteVideoRef}
+                  className="call-remote-video"
+                  autoPlay
+                  playsInline
+                />
+                {call.localStream && (
+                  <video
+                    ref={localVideoRef}
+                    className="call-local-video"
+                    autoPlay
+                    muted
+                    playsInline
+                  />
+                )}
+              </div>
+            )}
+            {call.activeCall?.callType === "audio" && (
+              <audio ref={remoteAudioRef} autoPlay />
+            )}
+            {call.callState === "incoming" ? (
+              <div className="incoming-call-actions">
+                <button
+                  className="call-action-button decline"
+                  type="button"
+                  onClick={call.hangUp}
+                  aria-label="Decline call"
+                >
+                  <PhoneOff size={20} />
+                  Decline
+                </button>
+                <button
+                  className="call-action-button accept"
+                  type="button"
+                  onClick={call.acceptIncomingCall}
+                  aria-label="Accept call"
+                >
+                  <Phone size={20} />
+                  Accept
+                </button>
+              </div>
+            ) : (
+              <div className="active-call-actions">
+                {call.activeCall?.callType === "video" && (
+                  <button
+                    className={`call-control-button ${call.cameraEnabled ? "" : "off"}`}
+                    type="button"
+                    onClick={call.toggleCamera}
+                    aria-label={call.cameraEnabled ? "Turn camera off" : "Turn camera on"}
+                  >
+                    {call.cameraEnabled ? <Camera size={19} /> : <CameraOff size={19} />}
+                  </button>
+                )}
+                <button
+                  className={`call-control-button ${call.microphoneMuted ? "off" : ""}`}
+                  type="button"
+                  onClick={call.toggleMicrophone}
+                  aria-label={call.microphoneMuted ? "Unmute microphone" : "Mute microphone"}
+                >
+                  {call.microphoneMuted ? <MicOff size={19} /> : <Mic size={19} />}
+                </button>
+                <button
+                  className="call-control-button end"
+                  type="button"
+                  onClick={call.hangUp}
+                  aria-label="End call"
+                >
+                  <PhoneOff size={20} />
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+      {call.callError && (
+        <div className="call-error-banner" role="alert">
+          <span>{call.callError}</span>
+          <button
+            type="button"
+            onClick={call.clearCallError}
+            aria-label="Dismiss call message"
+          >
+            <X size={17} />
+          </button>
         </div>
       )}
       {notice && <div className="toast" role="status">{notice}</div>}
