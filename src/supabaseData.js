@@ -22,6 +22,9 @@ export function toProfile(row) {
     username: row.username || "CrushZone member",
     usernameNormalized: row.username_normalized || "",
     photoURL: row.photo_url || "",
+    latitude: typeof row.latitude === "number" ? row.latitude : null,
+    longitude: typeof row.longitude === "number" ? row.longitude : null,
+    locationUpdatedAt: row.location_updated_at || null,
   };
 }
 

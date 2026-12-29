@@ -24,6 +24,7 @@ import {
   ImagePlus,
   Mic,
   MicOff,
+  ListFilter,
   MapPin,
   MessageCircle,
   MoreHorizontal,
@@ -38,6 +39,7 @@ import {
   Search,
   Send,
   Reply,
+  RotateCcw,
   Share2,
   Settings,
   Shield,
@@ -45,7 +47,6 @@ import {
   Sparkles,
   Star,
   Trash2,
-  RotateCcw,
   UserRound,
   Video,
   Volume2,
@@ -83,6 +84,10 @@ import {
   fetchCommunityShorts,
   readShortLikes,
   saveShortLikes,
+  readShortLikeCounts,
+  saveShortLikeCounts,
+  readShortComments,
+  saveShortComments,
 } from "./shortsStorage.js";
 
 const photos = [
@@ -91,9 +96,116 @@ const photos = [
   "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=1100&q=85",
   "https://images.unsplash.com/photo-1526510747491-58f928ec870f?auto=format&fit=crop&w=1100&q=85",
 ];
-const craigItProfilePhoto = "/craigit-profile.png";
+// Remote avatars (notably Google-hosted ones) are often refused when a Referer header is sent,
+// so omit it; show the fallback only when the image genuinely fails to load.
+function ProfileImage({ src, fallback = null, ...imgProps }) {
+  const [failedSrc, setFailedSrc] = useState("");
+  if (!src || failedSrc === src) return fallback;
+  return (
+    <img
+      loading="eager"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      {...imgProps}
+      src={src}
+      onError={() => setFailedSrc(src)}
+    />
+  );
+}
+
+function CrushZoneMark() {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className="cz-logo-svg">
+      <defs>
+        <linearGradient id="cz-logo-grad" x1="6" y1="8" x2="42" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ff3f94" />
+          <stop offset="58%" stopColor="#ff6c85" />
+          <stop offset="100%" stopColor="#ffa259" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M24 41.2C23.3 41.2 22.6 40.9 22 40.4C12.2 32.1 6.5 25.7 6.5 18.2C6.5 12.1 11.1 7.6 16.9 7.6C20.2 7.6 22.8 9.2 24 11.5C25.2 9.2 27.8 7.6 31.1 7.6C36.9 7.6 41.5 12.1 41.5 18.2C41.5 25.7 35.8 32.1 26 40.4C25.4 40.9 24.7 41.2 24 41.2Z"
+        stroke="url(#cz-logo-grad)"
+        strokeWidth="3.6"
+        strokeLinejoin="round"
+      />
+      <circle cx="24" cy="22.8" r="8.4" stroke="url(#cz-logo-grad)" strokeWidth="2.1" />
+      <circle cx="24" cy="22.8" r="4.6" stroke="url(#cz-logo-grad)" strokeWidth="1.9" />
+      <circle cx="24" cy="22.8" r="1.4" fill="url(#cz-logo-grad)" />
+      <path d="M24 12.1V15.4M24 30.2V33.5M13.3 22.8H16.6M31.4 22.8H34.7" stroke="url(#cz-logo-grad)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function RadarSweepIcon() {
+  return (
+    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className="radar-sweep-svg">
+      <circle cx="20" cy="20" r="14.5" stroke="currentColor" strokeWidth="1.8" strokeOpacity="0.82" />
+      <circle cx="20" cy="20" r="9.2" stroke="currentColor" strokeWidth="1.7" strokeOpacity="0.86" />
+      <circle cx="20" cy="20" r="4.1" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M20 3.5V36.5M3.5 20H36.5" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.6" strokeLinecap="round" />
+      <path d="M20 20L32.2 7.8" stroke="#ffb6d8" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M27.4 7.8H32.2V12.6" stroke="#ffb6d8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ShortsNavIcon({ active }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+      <rect
+        x="2.8"
+        y="4.8"
+        width="18.4"
+        height="14.4"
+        rx="4.4"
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <path
+        d="M10.1 9.2L15.1 12L10.1 14.8V9.2Z"
+        fill={active ? "#191130" : "currentColor"}
+        stroke={active ? "#191130" : "currentColor"}
+        strokeWidth="0.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function getAvatarGradient(seed) {
+  const gradients = [
+    "linear-gradient(145deg, #6d28d9, #db2777)",
+    "linear-gradient(145deg, #4f46e5, #9333ea)",
+    "linear-gradient(145deg, #7c3aed, #ec4899 68%, #fb923c)",
+    "linear-gradient(145deg, #2563eb, #7c3aed)",
+    "linear-gradient(145deg, #be185d, #f97316)",
+  ];
+  const text = String(seed || "");
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) % 997;
+  }
+  return gradients[Math.abs(hash) % gradients.length];
+}
+
+function getDailySeed() {
+  const today = new Date();
+  return `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}`;
+}
+
+function getDailyRank(profile, seed) {
+  const source = `${seed}:${profile.id || profile.name}`;
+  let hash = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 31 + source.charCodeAt(index)) % 1000003;
+  }
+  return hash;
+}
 
 function getProfilePhoto(profile) {
+  if (!profile) return "";
   const photoURL =
     profile.photoURL ||
     profile.photo_url ||
@@ -101,10 +213,44 @@ function getProfilePhoto(profile) {
     profile.image ||
     profile.ownerPhotoURL ||
     "";
-  const name = profile.name || profile.username || profile.userName || profile.ownerName || "";
-  const normalizedName = name.toLowerCase();
-  return photoURL ||
-    (["craigit", "craiglt"].includes(normalizedName) ? craigItProfilePhoto : "");
+  return typeof photoURL === "string" ? photoURL.trim() : "";
+}
+
+function isValidCoords(latitude, longitude) {
+  return (
+    typeof latitude === "number" &&
+    typeof longitude === "number" &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+}
+
+function calculateDistanceKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return earthRadiusKm * c;
+}
+
+function formatDistanceAway(distanceKm) {
+  if (distanceKm < 1) {
+    const meters = Math.max(50, Math.round((distanceKm * 1000) / 50) * 50);
+    return `${meters}m`;
+  }
+  const rounded = Math.round(distanceKm * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}km`;
 }
 
 const profiles = [
@@ -344,6 +490,16 @@ function getProfileAge(birthday) {
   return age >= 0 && age <= 120 ? age : 26;
 }
 
+function getDiscoveryMatchScore(profile) {
+  const source = `${profile?.id || ""}${profile?.name || ""}`;
+  if (!source) return 96;
+  let hash = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 31 + source.charCodeAt(index)) % 9973;
+  }
+  return 90 + (Math.abs(hash) % 10);
+}
+
 function getInterestIcon(interest) {
   const normalized = interest.toLowerCase();
   if (normalized.includes("music")) return Volume2;
@@ -353,33 +509,69 @@ function getInterestIcon(interest) {
   return Sparkles;
 }
 
-function BottomNavigation({ page, navigate, unreadCount = 0 }) {
+function BottomNavigation({
+  page,
+  navigate,
+  unreadCount = 0,
+  crushCount = 0,
+  userPhotoURL = "",
+  userName = "",
+}) {
   const items = [
-    { id: "discovery", label: "Home", icon: House },
-    { id: "shorts", label: "Shorts", icon: Clapperboard },
-    { id: "likes", label: "Crushes", icon: Crosshair },
-    { id: "messages", label: "Messages", icon: MessageCircle },
-    { id: "profile", label: "Profile", icon: UserRound },
+    { id: "discovery", label: "Home", icon: House, filled: true },
+    { id: "shorts", label: "Shorts", customIcon: ShortsNavIcon },
+    { id: "likes", label: "Crushes", icon: Crosshair, badge: crushCount, badgeLabel: "new crushes" },
+    { id: "messages", label: "Messages", icon: MessageCircle, filled: true, badge: unreadCount, badgeLabel: "unread messages" },
+    { id: "profile", label: "Profile", icon: UserRound, isProfileAvatar: true },
   ];
 
   return (
     <nav className="bottom-nav" aria-label="Main navigation">
-      {items.map(({ id, label, icon: Icon }) => (
-        <button
-          className={`nav-item ${page === id ? "active" : ""}`}
-          key={id}
-          onClick={() => navigate(id)}
-          aria-current={page === id ? "page" : undefined}
-        >
-          <span className="nav-icon"><Icon size={21} strokeWidth={page === id ? 2.5 : 2} /></span>
-          {id === "messages" && unreadCount > 0 && (
-            <span className="nav-unread-count" aria-label={`${unreadCount} unread messages`}>
-              {unreadCount > 99 ? "99+" : unreadCount}
+      {items.map(({ id, label, icon: Icon, customIcon: CustomIcon, isProfileAvatar, filled, badge = 0, badgeLabel }) => {
+        const isActive = page === id;
+        return (
+          <button
+            className={`nav-item ${isActive ? "active" : ""}`}
+            key={id}
+            type="button"
+            onClick={() => navigate(id)}
+            aria-current={isActive ? "page" : undefined}
+          >
+            <span className={`nav-icon ${isProfileAvatar ? "nav-icon-profile" : ""}`}>
+              {isProfileAvatar ? (
+                <span className="nav-profile-avatar">
+                  <ProfileImage
+                    src={userPhotoURL}
+                    alt=""
+                    fallback={
+                      <span
+                        className="nav-profile-avatar-fallback"
+                        style={{ background: getAvatarGradient(userName || "C") }}
+                      >
+                        {(userName || "C").charAt(0).toUpperCase()}
+                      </span>
+                    }
+                  />
+                </span>
+              ) : CustomIcon ? (
+                <CustomIcon active={isActive} />
+              ) : (
+                <Icon
+                  size={21}
+                  strokeWidth={isActive ? 2.4 : 1.95}
+                  fill={filled ? "currentColor" : "none"}
+                />
+              )}
+              {badge > 0 && (
+                <span className="nav-unread-count" aria-label={`${badge} ${badgeLabel}`}>
+                  {badge > 99 ? "99+" : badge}
+                </span>
+              )}
             </span>
-          )}
-          <span>{label}</span>
-        </button>
-      ))}
+            <span className="nav-label">{label}</span>
+          </button>
+        );
+      })}
     </nav>
   );
 }
@@ -429,12 +621,17 @@ export default function App() {
   const [showUnreadOnly, setShowUnreadOnly] = useState(false);
   const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [chatConversations, setChatConversations] = useState([]);
+  const [conversationProfilesById, setConversationProfilesById] = useState({});
   const [discoveryProfiles, setDiscoveryProfiles] = useState([]);
   const [viewedProfile, setViewedProfile] = useState(null);
   const [profileReturnPage, setProfileReturnPage] = useState("discovery");
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState("");
   const [incomingLikes, setIncomingLikes] = useState([]);
+  const [seenLikeIds, setSeenLikeIds] = useState([]);
+  const [outgoingLikes, setOutgoingLikes] = useState([]);
+  const [userLocation, setUserLocation] = useState(null);
+  const [locationSchemaMissing, setLocationSchemaMissing] = useState(false);
   const [likesLoading, setLikesLoading] = useState(false);
   const [likesError, setLikesError] = useState("");
   const [likeBusy, setLikeBusy] = useState(false);
@@ -453,6 +650,7 @@ export default function App() {
   const [editingMessageId, setEditingMessageId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [messageActionMenuId, setMessageActionMenuId] = useState("");
+  // 🚫 removed duplicate reply state
   const [replyingTo, setReplyingTo] = useState(null);
   const [forwardingMessage, setForwardingMessage] = useState(null);
   const [showChatMenu, setShowChatMenu] = useState(false);
@@ -468,6 +666,9 @@ export default function App() {
   const [storyBusy, setStoryBusy] = useState(false);
   const [storyError, setStoryError] = useState("");
   const [storyViewer, setStoryViewer] = useState(null);
+  const [fullscreenVideos, setFullscreenVideos] = useState([]);
+  const [fullscreenIndex, setFullscreenIndex] = useState(0);
+  const [fullscreenLoading, setFullscreenLoading] = useState(false);
   const [chatPartnerPhotoURL, setChatPartnerPhotoURL] = useState("");
   const [showChatPhotoViewer, setShowChatPhotoViewer] = useState(false);
   const [shortVideos, setShortVideos] = useState([]);
@@ -476,9 +677,13 @@ export default function App() {
   const [profileShortsError, setProfileShortsError] = useState("");
   const [creatorProfileTab, setCreatorProfileTab] = useState("home");
   const [shortLikes, setShortLikes] = useState(readShortLikes);
+  const [shortLikeCounts, setShortLikeCounts] = useState(readShortLikeCounts);
+  const [shortComments, setShortComments] = useState({});
+  const [commentDraft, setCommentDraft] = useState("");
+  const [replyDraft, setReplyDraft] = useState("");
+  const [commentsOpenFor, setCommentsOpenFor] = useState(null);
   const [shortUploadOpen, setShortUploadOpen] = useState(false);
-  const [shortUploadFile, setShortUploadFile] = useState(null);
-  const [shortUploadCaption, setShortUploadCaption] = useState("");
+  const [shortUploadQueue, setShortUploadQueue] = useState([]);
   const [shortUploadBusy, setShortUploadBusy] = useState(false);
   const [shortUploadError, setShortUploadError] = useState("");
   const [shortsLoading, setShortsLoading] = useState(false);
@@ -496,7 +701,12 @@ export default function App() {
   const verificationNextPage = useRef("discovery");
   const shortFeedRef = useRef(null);
   const shortVideoRefs = useRef([]);
+  const discoverySearchRef = useRef(null);
   const shortUploadInput = useRef(null);
+  const commentListRef = useRef(null);
+  const commentTextareaRef = useRef(null);
+  const fullscreenScrollRef = useRef(null);
+  const fullscreenVideoRefs = useRef([]);
   const chatScrollRef = useRef(null);
   const conversationSearchRef = useRef(null);
   const messageComposerRef = useRef(null);
@@ -511,7 +721,35 @@ export default function App() {
   const call = useWebRtcCall({ supabase, authUser });
 
   const searchTerm = discoverySearch.trim().toLowerCase();
-  const matchingProfiles = discoveryProfiles.filter((profile) =>
+  const dailySeed = getDailySeed();
+  const discoveryProfilesWithDistance = discoveryProfiles.map((profile) => {
+    const hasBothCoords =
+      userLocation &&
+      isValidCoords(userLocation.latitude, userLocation.longitude) &&
+      isValidCoords(profile.latitude, profile.longitude);
+    if (!hasBothCoords) {
+      return { ...profile, distanceKm: null, distance: profile.distance || "" };
+    }
+    const distanceKm = calculateDistanceKm(
+      userLocation.latitude,
+      userLocation.longitude,
+      profile.latitude,
+      profile.longitude,
+    );
+    return {
+      ...profile,
+      distanceKm,
+      distance: `${formatDistanceAway(distanceKm)} away`,
+    };
+  });
+  // Never recommend the signed-in member to themselves; rotate picks daily and prefer members with photos.
+  const recommendableProfiles = discoveryProfilesWithDistance
+    .filter((profile) => profile.id && profile.id !== authUser?.uid)
+    .sort((a, b) =>
+      Number(!a.photoURL) - Number(!b.photoURL) ||
+      getDailyRank(a, dailySeed) - getDailyRank(b, dailySeed),
+    );
+  const matchingProfiles = recommendableProfiles.filter((profile) =>
     [profile.name, profile.bio, ...profile.interests]
       .join(" ")
       .toLowerCase()
@@ -519,8 +757,13 @@ export default function App() {
   );
   const currentProfile = matchingProfiles.length
     ? matchingProfiles[feedIndex % matchingProfiles.length]
-    : profiles[0];
-  const detailProfile = viewedProfile || currentProfile;
+    : null;
+  const currentProfileInterests = Array.isArray(currentProfile?.interests)
+    ? currentProfile.interests.filter(Boolean).slice(0, 3)
+    : [];
+  const currentProfileMatchScore = getDiscoveryMatchScore(currentProfile);
+  const activeNowProfiles = recommendableProfiles.slice(0, 20);
+  const detailProfile = viewedProfile || currentProfile || profiles[0];
   const otherMemberId = selectedConversation?.members?.find(
     (memberId) => memberId !== authUser?.uid,
   );
@@ -552,7 +795,10 @@ export default function App() {
       total + getUnreadMessageCount(conversation, authUser?.uid),
     0,
   );
-  const notificationCount = unreadMessageCount + incomingLikes.length;
+  const unseenLikeCount = incomingLikes.filter(
+    (person) => !seenLikeIds.includes(person.id),
+  ).length;
+  const notificationCount = unreadMessageCount + unseenLikeCount;
   const filteredConversations = chatConversations
     .filter(
       (conversation) =>
@@ -604,6 +850,7 @@ export default function App() {
     (group) => group.ownerId === storyViewer?.ownerId,
   );
   const activeStory = storyViewerGroup?.items[storyViewer?.index || 0];
+  const currentFullscreen = fullscreenVideos[fullscreenIndex];
 
   useEffect(() => {
     if (page !== "shorts") return undefined;
@@ -674,6 +921,24 @@ export default function App() {
   }, [shortLikes]);
 
   useEffect(() => {
+    try {
+      saveShortLikeCounts(shortLikeCounts);
+    } catch (error) {
+      console.warn("Could not save local Shorts like counts.", error);
+    }
+  }, [shortLikeCounts]);
+
+  useEffect(() => {
+    try {
+      Object.entries(shortComments).forEach(([videoId, comments]) => {
+        saveShortComments(videoId, comments);
+      });
+    } catch (error) {
+      console.warn("Could not save local Shorts comments.", error);
+    }
+  }, [shortComments]);
+
+  useEffect(() => {
     const feed = shortFeedRef.current;
     if (page !== "shorts" || !feed || shortVideos.length === 0) {
       return undefined;
@@ -717,8 +982,12 @@ export default function App() {
       setAuthUser(user);
       if (!user) {
         setChatConversations([]);
+        setConversationProfilesById({});
         setDiscoveryProfiles([]);
         setIncomingLikes([]);
+        setOutgoingLikes([]);
+        setSeenLikeIds([]);
+        setUserLocation(null);
         setFollowers([]);
         setFollowing([]);
         setSelectedConversation(null);
@@ -771,25 +1040,40 @@ export default function App() {
     setDiscoveryError("");
     let active = true;
     const loadProfiles = async () => {
-      const { data, error } = await supabase
+      let result = await supabase
         .from("profiles")
-        .select("id, username, username_normalized, photo_url")
+        .select("id, username, username_normalized, photo_url, latitude, longitude, location_updated_at")
         .neq("id", authUser.uid)
         .order("username")
         .limit(100);
+      if (result.error?.code === "42703") {
+        setLocationSchemaMissing(true);
+        result = await supabase
+          .from("profiles")
+          .select("id, username, username_normalized, photo_url")
+          .neq("id", authUser.uid)
+          .order("username")
+          .limit(100);
+      } else if (!result.error) {
+        setLocationSchemaMissing(false);
+      }
+      const { data, error } = result;
       if (error) throw error;
       if (!active) return;
-      setDiscoveryProfiles((data || []).map((row) => {
-        const profile = toProfile(row);
-        return {
-          ...profile,
-          name: profile.username,
-          photo: getProfilePhoto(profile),
-          photoURL: getProfilePhoto(profile),
-          bio: "",
-          interests: [],
-        };
-      }));
+      setDiscoveryProfiles((data || [])
+        .filter((row) => row.id && row.id !== authUser.uid)
+        .map((row) => {
+          const profile = toProfile(row);
+          const resolvedPhoto = getProfilePhoto(profile);
+          return {
+            ...profile,
+            name: profile.username,
+            photo: resolvedPhoto,
+            photoURL: resolvedPhoto,
+            bio: "",
+            interests: [],
+          };
+        }));
       setDiscoveryLoading(false);
     };
     loadProfiles().catch((error) => {
@@ -811,10 +1095,84 @@ export default function App() {
   }, [authUser?.emailVerified, authUser?.uid, page]);
 
   useEffect(() => {
-    if (page !== "likes" || !supabase || !authUser?.uid) return undefined;
+    if (!supabase || !authUser?.uid || !authUser.emailVerified) return undefined;
     let active = true;
-    setLikesLoading(true);
-    setLikesError("");
+    const loadOutgoingLikes = async () => {
+      const { data, error } = await supabase
+        .from("member_likes")
+        .select("liked_id")
+        .eq("liker_id", authUser.uid);
+      if (error) throw error;
+      if (!active) return;
+      setOutgoingLikes((data || []).map((like) => like.liked_id));
+    };
+    const reportError = (error) => {
+      if (active) console.warn("Could not load outgoing likes.", error);
+    };
+    loadOutgoingLikes().catch(reportError);
+    const unsubscribe = subscribeToTable(
+      supabase,
+      "member_likes",
+      () => loadOutgoingLikes().catch(reportError),
+      `liker_id=eq.${authUser.uid}`,
+      reportError,
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [authUser?.emailVerified, authUser?.uid]);
+
+  useEffect(() => {
+    if (
+      page !== "discovery" ||
+      !supabase ||
+      !authUser?.uid ||
+      !authUser.emailVerified ||
+      typeof navigator === "undefined" ||
+      !navigator.geolocation
+    ) {
+      return undefined;
+    }
+    let active = true;
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        if (!active) return;
+        const latitude = Math.round(position.coords.latitude * 1000) / 1000;
+        const longitude = Math.round(position.coords.longitude * 1000) / 1000;
+        if (!isValidCoords(latitude, longitude)) return;
+        setUserLocation({ latitude, longitude });
+        const { error } = await supabase
+          .from("profiles")
+          .update({
+            latitude,
+            longitude,
+            location_updated_at: new Date().toISOString(),
+          })
+          .eq("id", authUser.uid);
+        if (error?.code === "42703") {
+          setLocationSchemaMissing(true);
+        } else if (error) {
+          console.warn("Could not save profile location.", error);
+        }
+      },
+      (error) => {
+        if (active) console.warn("Location access unavailable for Crush Radar.", error?.message);
+      },
+      { enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: 10000 },
+    );
+    return () => {
+      active = false;
+    };
+  }, [authUser?.emailVerified, authUser?.uid, page]);
+
+  useEffect(() => {
+    if (!supabase || !authUser?.uid || !authUser.emailVerified) return undefined;
+    let active = true;
+    if (page === "likes") {
+      setLikesLoading(true);
+      setLikesError("");
+    }
     const loadLikes = async () => {
       const { data: likes, error } = await supabase
         .from("member_likes")
@@ -838,7 +1196,7 @@ export default function App() {
     };
     const reportError = (error) => {
       if (!active) return;
-      setLikesError(getFirestoreErrorMessage(error));
+      if (page === "likes") setLikesError(getFirestoreErrorMessage(error));
       setLikesLoading(false);
     };
     loadLikes().catch(reportError);
@@ -853,7 +1211,7 @@ export default function App() {
       active = false;
       unsubscribe();
     };
-  }, [authUser?.uid, page]);
+  }, [authUser?.emailVerified, authUser?.uid, page]);
 
   useEffect(() => {
     if (!supabase || !authUser?.uid || page !== "messages") {
@@ -955,7 +1313,7 @@ export default function App() {
     if (
       !supabase ||
       !authUser?.uid ||
-      !["messages", "profile", "matches"].includes(page)
+      !["discovery", "messages", "profile", "matches"].includes(page)
     ) {
       return undefined;
     }
@@ -968,7 +1326,38 @@ export default function App() {
         .order("updated_at", { ascending: false });
       if (error) throw error;
       const items = (data || []).map(toConversation);
+      const partnerProfiles = {};
+      for (const conversation of items) {
+        const partnerId = conversation.members?.find(
+          (memberId) => memberId !== authUser.uid,
+        );
+        if (!partnerId) continue;
+        partnerProfiles[partnerId] = {
+          id: partnerId,
+          name: conversation.usernames?.[partnerId] || "CrushZone member",
+          photoURL: "",
+        };
+      }
+      const partnerIds = Object.keys(partnerProfiles);
+      if (partnerIds.length) {
+        const { data: profileRows, error: profileError } = await supabase
+          .from("profiles")
+          .select("id, username, photo_url")
+          .in("id", partnerIds);
+        if (profileError) {
+          if (active) setChatError(getFirestoreErrorMessage(profileError));
+        } else {
+          for (const profile of profileRows || []) {
+            partnerProfiles[profile.id] = {
+              id: profile.id,
+              name: profile.username || partnerProfiles[profile.id]?.name || "CrushZone member",
+              photoURL: profile.photo_url || "",
+            };
+          }
+        }
+      }
       if (!active) return;
+      setConversationProfilesById(partnerProfiles);
       setChatConversations(items);
       if (page !== "messages") return;
       for (const conversation of items) {
@@ -1176,6 +1565,13 @@ export default function App() {
     setNotice("");
     if (!["detail", "match"].includes(nextPage)) setViewedProfile(null);
     setPage(nextPage);
+    if (nextPage === "likes") {
+      setSeenLikeIds((prev) => {
+        const next = new Set(prev);
+        incomingLikes.forEach((person) => next.add(person.id));
+        return Array.from(next);
+      });
+    }
   };
   const showUserProfile = (profile, { showOwnPublicProfile = false } = {}) => {
     if (!profile) return;
@@ -1307,23 +1703,38 @@ export default function App() {
       setStoryBusy(false);
     }
   };
-  const selectShortVideo = (event) => {
-    const file = event.target.files?.[0] || null;
-    if (!file) return;
-    if (!Object.hasOwn(shortVideoExtensions, file.type)) {
-      setShortUploadError("Choose an MP4, WebM, or MOV video.");
-      setShortUploadFile(null);
-      event.target.value = "";
-      return;
-    }
-    if (file.size > maxShortVideoSize) {
-      setShortUploadError("Short videos must be 50 MB or smaller.");
-      setShortUploadFile(null);
-      event.target.value = "";
-      return;
+  const selectShortVideos = (event) => {
+    const files = [...(event.target.files || [])];
+    if (files.length === 0) return;
+    const valid = [];
+    for (const file of files) {
+      if (!Object.hasOwn(shortVideoExtensions, file.type)) {
+        setShortUploadError("Choose MP4, WebM, or MOV videos.");
+        continue;
+      }
+      if (file.size > maxShortVideoSize) {
+        setShortUploadError("Short videos must be 50 MB or smaller.");
+        continue;
+      }
+      valid.push({
+        id: crypto.randomUUID(),
+        file,
+        caption: "",
+        url: URL.createObjectURL(file),
+      });
     }
     setShortUploadError("");
-    setShortUploadFile(file);
+    if (valid.length) {
+      setShortUploadQueue((current) => [...current, ...valid]);
+    }
+    event.target.value = "";
+  };
+  const removeShortUploadItem = (id) => {
+    setShortUploadQueue((current) => {
+      const item = current.find((entry) => entry.id === id);
+      if (item) URL.revokeObjectURL(item.url);
+      return current.filter((entry) => entry.id !== id);
+    });
   };
   const uploadShort = async (event) => {
     event.preventDefault();
@@ -1335,44 +1746,51 @@ export default function App() {
       setShortUploadError("Supabase must be configured to post a Short.");
       return;
     }
-    if (!shortUploadFile) {
+    if (shortUploadQueue.length === 0) {
       setShortUploadError("Choose a video first.");
       return;
     }
 
     setShortUploadBusy(true);
     setShortUploadError("");
-    const shortId = crypto.randomUUID();
-    const extension = shortVideoExtensions[shortUploadFile.type];
-    const storagePath = `${authUser.uid}/${shortId}.${extension}`;
-    const storageBucket = supabase.storage.from("short-videos");
+    const uploaded = [];
     try {
-      const { error: uploadError } = await storageBucket.upload(storagePath, shortUploadFile, {
-        contentType: shortUploadFile.type,
-        upsert: false,
-      });
-      if (uploadError) throw uploadError;
-      const { error: insertError } = await supabase.from("short_videos").insert({
-        id: shortId,
-        owner_id: authUser.uid,
-        caption: shortUploadCaption.trim(),
-        storage_path: storagePath,
-      });
-      if (insertError) throw insertError;
+      for (const item of shortUploadQueue) {
+        const shortId = crypto.randomUUID();
+        const extension = shortVideoExtensions[item.file.type];
+        const storagePath = `${authUser.uid}/${shortId}.${extension}`;
+        const storageBucket = supabase.storage.from("short-videos");
+        const { error: uploadError } = await storageBucket.upload(storagePath, item.file, {
+          contentType: item.file.type,
+          upsert: false,
+        });
+        if (uploadError) throw uploadError;
+        const { error: insertError } = await supabase.from("short_videos").insert({
+          id: shortId,
+          owner_id: authUser.uid,
+          caption: item.caption.trim(),
+          storage_path: storagePath,
+        });
+        if (insertError) throw insertError;
+        uploaded.push(storagePath);
+      }
       setShortUploadOpen(false);
-      setShortUploadFile(null);
-      setShortUploadCaption("");
-      if (shortUploadInput.current) shortUploadInput.current.value = "";
+      setShortUploadQueue([]);
+      shortUploadQueue.forEach((item) => URL.revokeObjectURL(item.url));
       setShortsReload((attempt) => attempt + 1);
-      showNotice("Your Short is live.");
+      showNotice(uploaded.length === 1 ? "Your Short is live." : `${uploaded.length} Shorts are live.`);
     } catch (error) {
       let message = getFirestoreErrorMessage(error);
-      try {
-        const { error: cleanupError } = await storageBucket.remove([storagePath]);
-        if (cleanupError) throw cleanupError;
-      } catch (cleanupError) {
-        console.error("Could not clean up an incomplete Short upload.", cleanupError);
-        message = `${message} The uploaded file could not be cleaned up.`;
+      for (const path of uploaded) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from("short-videos")
+            .remove([path]);
+          if (cleanupError) throw cleanupError;
+        } catch (cleanupError) {
+          console.error("Could not clean up an incomplete Short upload.", cleanupError);
+          message = `${message} Some uploaded files could not be cleaned up.`;
+        }
       }
       setShortUploadError(message);
     } finally {
@@ -1397,6 +1815,120 @@ export default function App() {
     } catch (error) {
       showNotice(getFirestoreErrorMessage(error));
     }
+  };
+  const getCommentAuthor = () => {
+    if (authUser) {
+      return {
+        name: authUser.displayName || "CrushZone member",
+        photoURL: authUser.photoURL || "",
+      };
+    }
+    return { name: "CrushZone member", photoURL: "" };
+  };
+  const formatCommentTime = (iso) => {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    const now = Date.now();
+    const diffSec = Math.floor((now - date.getTime()) / 1000);
+    if (diffSec < 60) return "Just now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m`;
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return `${diffHour}h`;
+    const diffDay = Math.floor(diffHour / 24);
+    return `${diffDay}d`;
+  };
+  const addShortComment = (videoId, text) => {
+    if (!text || !text.trim()) return;
+    const author = getCommentAuthor();
+    const comment = {
+      id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      videoId,
+      authorName: author.name,
+      authorPhotoURL: author.photoURL,
+      text: text.trim(),
+      createdAt: new Date().toISOString(),
+      likeCount: 0,
+      likedByUser: false,
+      replies: [],
+    };
+    setShortComments((current) => {
+      const next = { ...current };
+      const existing = next[videoId] || [];
+      next[videoId] = [comment, ...existing];
+      return next;
+    });
+    setCommentDraft("");
+  };
+  const toggleShortCommentLike = (videoId, commentId) => {
+    setShortComments((current) => {
+      const next = { ...current };
+      const existing = next[videoId];
+      if (!existing) return next;
+      next[videoId] = existing.map((c) => {
+        if (c.id !== commentId) return c;
+        const nextLiked = !c.likedByUser;
+        return {
+          ...c,
+          likedByUser: nextLiked,
+          likeCount: Math.max(0, c.likeCount + (nextLiked ? 1 : -1)),
+        };
+      });
+      return next;
+    });
+  };
+  const addShortReply = (videoId, commentId, text) => {
+    if (!text || !text.trim()) return;
+    const author = getCommentAuthor();
+    const reply = {
+      id: `r_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      commentId,
+      authorName: author.name,
+      authorPhotoURL: author.photoURL,
+      text: text.trim(),
+      createdAt: new Date().toISOString(),
+      likeCount: 0,
+      likedByUser: false,
+    };
+    setShortComments((current) => {
+      const next = { ...current };
+      const existing = next[videoId];
+      if (!existing) return next;
+      next[videoId] = existing.map((c) => {
+        if (c.id !== commentId) return c;
+        return {
+          ...c,
+          replies: [reply, ...(c.replies || [])],
+        };
+      });
+      return next;
+    });
+    setReplyDraft("");
+    setReplyingTo(null);
+  };
+  const toggleShortReplyLike = (videoId, commentId, replyId) => {
+    setShortComments((current) => {
+      const next = { ...current };
+      const existing = next[videoId];
+      if (!existing) return next;
+      next[videoId] = existing.map((c) => {
+        if (c.id !== commentId) return c;
+        return {
+          ...c,
+          replies: (c.replies || []).map((r) => {
+            if (r.id !== replyId) return r;
+            const nextLiked = !r.likedByUser;
+            return {
+              ...r,
+              likedByUser: nextLiked,
+              likeCount: Math.max(0, r.likeCount + (nextLiked ? 1 : -1)),
+            };
+          }),
+        };
+      });
+      return next;
+    });
   };
   const openAuth = (mode) => {
     setAuthMode(mode);
@@ -1591,6 +2123,20 @@ export default function App() {
     } catch (error) {
       setChatError(getFirestoreErrorMessage(error));
     }
+  };
+  const openConversationFromMessages = (conversation) => {
+    const partnerId = conversation.members?.find(
+      (memberId) => memberId !== authUser?.uid,
+    );
+    const fallbackName = conversation.usernames?.[partnerId] || "CrushZone member";
+    const partnerProfile = partnerId
+      ? conversationProfilesById[partnerId] || {
+        id: partnerId,
+        name: fallbackName,
+        photoURL: "",
+      }
+      : null;
+    openChat(conversation, partnerProfile);
   };
   const createOrOpenChatWithUser = async (otherUser) => {
     const otherProfile = otherUser;
@@ -1816,6 +2362,9 @@ export default function App() {
         { onConflict: "liker_id,liked_id", ignoreDuplicates: true },
       );
       if (error) throw error;
+      setOutgoingLikes((current) =>
+        current.includes(profile.id) ? current : [...current, profile.id],
+      );
       const { data: reciprocal, error: reciprocalError } = await supabase
         .from("member_likes")
         .select("liker_id")
@@ -2415,6 +2964,75 @@ export default function App() {
       setShortPaused(true);
     }
   };
+  const openShortFullscreen = async (video) => {
+    const feedVideo = shortVideoRefs.current[activeShortIndex];
+    if (feedVideo) feedVideo.pause();
+    setFullscreenLoading(true);
+    let videos = [video];
+    let index = 0;
+    try {
+      if (supabase && video.ownerId) {
+        const creatorVideos = await fetchCommunityShorts(supabase, video.ownerId);
+        if (creatorVideos && creatorVideos.length) {
+          videos = creatorVideos;
+          index = Math.max(
+            0,
+            creatorVideos.findIndex((item) => item.id === video.id),
+          );
+        }
+      }
+    } catch (error) {
+      console.warn("Could not load creator Shorts.", error);
+    }
+    setFullscreenVideos(videos);
+    setFullscreenIndex(index);
+    setFullscreenLoading(false);
+  };
+  const closeShortFullscreen = () => {
+    setFullscreenVideos([]);
+    setFullscreenIndex(0);
+  };
+  const goToFullscreenIndex = (index) => {
+    const clamped = Math.max(0, Math.min(fullscreenVideos.length - 1, index));
+    setFullscreenIndex(clamped);
+    const container = fullscreenScrollRef.current;
+    if (container) {
+      container.scrollTo({ top: clamped * container.clientHeight, behavior: "smooth" });
+    }
+  };
+  useEffect(() => {
+    if (!fullscreenVideos.length) return undefined;
+    const container = fullscreenScrollRef.current;
+    if (!container) return undefined;
+
+    const handleScroll = () => {
+      const index = Math.round(container.scrollTop / container.clientHeight);
+      setFullscreenIndex((current) => (current === index ? current : index));
+    };
+    const handleWheel = (event) => {
+      event.preventDefault();
+      const direction = event.deltaY > 0 ? 1 : -1;
+      goToFullscreenIndex(fullscreenIndex + direction);
+    };
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      container.removeEventListener("scroll", handleScroll);
+      container.removeEventListener("wheel", handleWheel);
+    };
+  }, [fullscreenVideos.length, fullscreenIndex]);
+
+  useEffect(() => {
+    if (!fullscreenVideos.length) return undefined;
+    fullscreenVideoRefs.current.forEach((element, index) => {
+      if (!element) return;
+      if (index === fullscreenIndex) {
+        element.play().catch(() => {});
+      } else {
+        element.pause();
+      }
+    });
+  }, [fullscreenVideos, fullscreenIndex]);
   const shareShort = async () => {
     if (!navigator.share) {
       showNotice("Sharing isn’t available in this browser yet.");
@@ -2805,6 +3423,32 @@ export default function App() {
       </>
     );
   } else if (page === "discovery") {
+    const outgoingLikeSet = new Set(outgoingLikes);
+    const nearbyOutgoingCrushes = userLocation
+      ? discoveryProfilesWithDistance
+        .filter(
+          (profile) =>
+            profile.id &&
+            profile.id !== authUser?.uid &&
+            outgoingLikeSet.has(profile.id) &&
+            typeof profile.distanceKm === "number" &&
+            profile.distanceKm <= 10,
+        )
+        .sort((a, b) => a.distanceKm - b.distanceKm)
+      : [];
+    const nearbyCrushCount = nearbyOutgoingCrushes.length;
+    const closestCrushDistance = nearbyOutgoingCrushes[0]
+      ? formatDistanceAway(nearbyOutgoingCrushes[0].distanceKm)
+      : "";
+    const radarDescription = locationSchemaMissing
+      ? "Run the location migration to enable 10km Crush Radar"
+      : !userLocation
+        ? "Enable location to see crushes within 10km"
+        : nearbyCrushCount === 0
+          ? "0 people you crushed on within 10km"
+          : nearbyCrushCount === 1
+            ? `1 person you crushed on is near you. ${closestCrushDistance} away`
+            : `${nearbyCrushCount} people you crushed on are near you. ${closestCrushDistance} away`;
     content = (
       <>
         <main className="page-scroll">
@@ -2813,12 +3457,35 @@ export default function App() {
               <div className="discovery-heading">
                 <h1>
                   <span className="discovery-logo" aria-hidden="true">
-                    <Heart size={42} />
-                    <Crosshair size={20} />
+                    <CrushZoneMark />
                   </span>
                   CrushZone
                 </h1>
               </div>
+              <button
+                className="icon-button notification-button"
+                type="button"
+                onClick={() => navigate("likes")}
+                aria-label={`${notificationCount} notifications`}
+              >
+                <Bell size={23} strokeWidth={1.9} />
+                {notificationCount > 0 && (
+                  <span className="notification-count" aria-label={`${notificationCount} unread notifications`}>
+                    {notificationCount > 99 ? "99+" : notificationCount}
+                  </span>
+                )}
+              </button>
+              <button
+                className="icon-button discovery-settings-button"
+                type="button"
+                aria-label="Settings and filters"
+                onClick={() => navigate("settings")}
+              >
+                <ListFilter size={23} strokeWidth={2.1} />
+              </button>
+            </header>
+            <div className="discovery-tagline-row">
+              <p className="discovery-tagline">Your crush, now in your zone</p>
               <button
                 className="icon-button discovery-search-toggle"
                 type="button"
@@ -2829,28 +3496,21 @@ export default function App() {
                     setDiscoverySearch("");
                     setFeedIndex(0);
                     setDiscoveryHistory([]);
+                    setShowDiscoverySearch(false);
+                    return;
                   }
-                  setShowDiscoverySearch(!showDiscoverySearch);
+                  setShowDiscoverySearch(true);
+                  window.setTimeout(() => discoverySearchRef.current?.focus(), 0);
                 }}
               >
-                {showDiscoverySearch ? <X size={21} /> : <Search size={21} />}
+                {showDiscoverySearch ? <X size={18} /> : <Search size={18} />}
               </button>
-              <button
-                className="icon-button notification-button"
-                onClick={() => navigate("likes")}
-                aria-label={`${notificationCount} notifications`}
-              >
-                <Bell size={22} />
-                <span className="notification-count" aria-label={`${notificationCount} unread notifications`}>
-                  {notificationCount > 99 ? "99+" : notificationCount}
-                </span>
-              </button>
-            </header>
-            <p className="discovery-tagline">Your crush, now in your zone</p>
+            </div>
             {showDiscoverySearch && (
               <label className="discovery-search">
                 <Search size={17} aria-hidden="true" />
                 <input
+                  ref={discoverySearchRef}
                   type="search"
                   aria-label="Search profiles"
                   placeholder="Search people"
@@ -2863,8 +3523,8 @@ export default function App() {
                 />
               </label>
             )}
-            {discoveryProfiles.length > 0 && (
-              <section className="discovery-members" aria-label="Members to discover">
+            {activeNowProfiles.length > 0 && (
+              <section className="discovery-members" aria-label="Active members">
                 <div className="discovery-section-heading">
                   <h2>Active Now</h2>
                   <button type="button" onClick={() => navigate("shorts")}>
@@ -2872,7 +3532,7 @@ export default function App() {
                   </button>
                 </div>
                 <div className="discovery-member-list">
-                  {discoveryProfiles.map((profile) => (
+                  {activeNowProfiles.map((profile) => (
                     <button
                       className="discovery-member"
                       key={profile.id}
@@ -2880,17 +3540,22 @@ export default function App() {
                       onClick={() => showUserProfile(profile)}
                       aria-label={`View ${profile.name}'s profile`}
                     >
-                      <span className="discovery-member-avatar">
-                        {profile.photoURL ? (
-                          <img src={profile.photoURL} alt="" />
-                        ) : (
-                          profile.name.charAt(0).toUpperCase()
-                        )}
+                      <span className="discovery-member-avatar-wrap">
+                        <span
+                          className="discovery-member-avatar"
+                          style={{ background: getAvatarGradient(profile.id || profile.name) }}
+                        >
+                          <ProfileImage
+                            src={profile.photoURL}
+                            alt={profile.name}
+                            fallback={<b>{profile.name.charAt(0).toUpperCase()}</b>}
+                          />
+                        </span>
                         <i className="community-online-dot" aria-label="Online" />
                       </span>
                       <span className="discovery-member-label">
                         <span>{profile.name}</span>
-                        <small>{profile.age || 25}</small>
+                        {profile.age ? <small>{profile.age}</small> : null}
                       </span>
                     </button>
                   ))}
@@ -2898,13 +3563,10 @@ export default function App() {
               </section>
             )}
             <button className="discovery-likes-link" type="button" onClick={() => navigate("likes")}>
-              <span className="discovery-likes-icon"><Crosshair size={30} /></span>
-              <span>
+              <span className="discovery-likes-icon"><RadarSweepIcon /></span>
+              <span className="discovery-likes-copy">
                 <strong>Crush Radar</strong>
-                <span className="discovery-likes-meta">
-                  <small>5 people near you have a crush on you</small>
-                  <small className="discovery-likes-distance"><MapPin size={11} /> 500m away</small>
-                </span>
+                <small>{radarDescription}</small>
               </span>
               <span className="discovery-likes-view">View</span>
             </button>
@@ -2915,7 +3577,7 @@ export default function App() {
               <div className="discovery-empty" role="status">Loading members…</div>
             ) : discoveryError ? (
               <div className="discovery-empty" role="alert">{discoveryError}</div>
-            ) : matchingProfiles.length ? (
+            ) : matchingProfiles.length && currentProfile ? (
               <div className="discovery-card">
                 <div
                   className="discovery-swipe-card"
@@ -2928,67 +3590,79 @@ export default function App() {
                   onPointerUp={endDiscoverySwipe}
                   onPointerCancel={endDiscoverySwipe}
                 >
-                  <button
-                    className="discovery-photo"
-                    onClick={() => {
-                      if (discoveryDidSwipeRef.current) return;
-                      showUserProfile(currentProfile);
-                    }}
-                    aria-label={`View ${currentProfile.name}'s profile`}
-                  >
-                    {currentProfile.photoURL || currentProfile.photo ? (
-                      <img
+                  <div className="discovery-media-frame">
+                    <button
+                      className="discovery-photo"
+                      type="button"
+                      onClick={() => {
+                        if (discoveryDidSwipeRef.current) return;
+                        showUserProfile(currentProfile);
+                      }}
+                      aria-label={`View ${currentProfile.name}'s profile`}
+                    >
+                      <span className="discovery-match-badge">{currentProfileMatchScore}% Match</span>
+                      <ProfileImage
+                        key={currentProfile.id}
                         src={currentProfile.photoURL || currentProfile.photo}
                         alt={`${currentProfile.name}'s profile`}
+                        loading="eager"
+                        fallback={
+                          <span
+                            className="discovery-photo-fallback"
+                            style={{ background: getAvatarGradient(currentProfile.id || currentProfile.name) }}
+                          >
+                            <span>{currentProfile.name.charAt(0).toUpperCase()}</span>
+                          </span>
+                        }
                       />
-                    ) : (
-                      <span className="discovery-photo-fallback">
-                        {currentProfile.name.charAt(0).toUpperCase()}
-                      </span>
-                    )}
-                  </button>
-                  <div className="profile-summary">
-                    <div className="profile-heading">
-                      <div>
-                        <h2>
-                          {currentProfile.name}
-                          {currentProfile.age ? `, ${currentProfile.age}` : ""}
-                        </h2>
-                        <p className="location-line">
-                          <MapPin size={13} aria-hidden="true" />
-                          {currentProfile.city || "City"} · {currentProfile.distance || "2 km away"}
-                        </p>
-                      </div>
-                      <button className="icon-button mini-arrow" onClick={() => showUserProfile(currentProfile)} aria-label="View profile">
-                        <ArrowRight size={19} />
+                      <span className="discovery-photo-scrim" aria-hidden="true" />
+                    </button>
+                    {discoveryHistory.length > 0 && (
+                      <button
+                        className="round-action rewind-action"
+                        type="button"
+                        aria-label="Previous profile"
+                        onClick={rewindProfile}
+                      >
+                        <RotateCcw size={17} />
                       </button>
-                    </div>
-                    <div className="profile-meta">
-                      <span><UserRound size={13} /> CrushZone member</span>
-                      {currentProfile.interests[2] && (
-                        <span className="tag-mini">♫ &nbsp;{currentProfile.interests[2]}</span>
-                      )}
+                    )}
+                    <div className="profile-summary">
+                      <div className="profile-heading">
+                        <div>
+                          <h2>
+                            {currentProfile.name}
+                            {currentProfile.age ? `, ${currentProfile.age}` : ""}
+                          </h2>
+                          <p className="location-line">
+                            <MapPin size={13} aria-hidden="true" />
+                            <span>
+                              {[currentProfile.city, currentProfile.distance || "Nearby"].filter(Boolean).join(" • ")}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="profile-meta">
+                        {currentProfileInterests.length ? (
+                          currentProfileInterests.map((interest) => (
+                            <span className="tag-mini" key={interest}>{interest}</span>
+                          ))
+                        ) : (
+                          <span className="tag-mini"><UserRound size={12} /> CrushZone member</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
                 <div className="discovery-actions">
-                  <button
-                    className="round-action rewind-action"
-                    aria-label="Back to previous profile"
-                    title="Back to previous profile"
-                    onClick={rewindProfile}
-                    disabled={!discoveryHistory.length}
-                  >
-                    <RotateCcw size={19} />
+                  <button className="round-action pass-action" type="button" aria-label="Pass" onClick={advanceProfile}>
+                    <X size={24} strokeWidth={2.2} />
                   </button>
-                  <button className="round-action pass-action" aria-label="Pass" onClick={advanceProfile}>
-                    <X size={25} />
+                  <button className="round-action like-action" type="button" disabled={likeBusy} onClick={() => likeProfile(currentProfile)}>
+                    <span>Send Crush</span> <Heart size={18} strokeWidth={2.2} />
                   </button>
-                  <button className="round-action like-action" disabled={likeBusy} onClick={() => likeProfile(currentProfile)}>
-                    Send Crush <Heart size={19} />
-                  </button>
-                  <button className="round-action star-action" aria-label="View profile details" onClick={() => showUserProfile(currentProfile)}>
-                    <BookOpen size={22} />
+                  <button className="round-action star-action" type="button" aria-label="View profile details" onClick={() => showUserProfile(currentProfile)}>
+                    <BookOpen size={21} strokeWidth={1.9} />
                   </button>
                 </div>
               </div>
@@ -2996,12 +3670,12 @@ export default function App() {
               <div className="discovery-empty">
                 <Search size={25} />
                 <strong>
-                  {discoveryProfiles.length
+                  {recommendableProfiles.length
                     ? "No profiles found"
                     : "No members to discover yet"}
                 </strong>
                 <span>
-                  {discoveryProfiles.length
+                  {recommendableProfiles.length
                     ? "Try another name or interest."
                     : "More CrushZone members will appear here when they join."}
                 </span>
@@ -3010,7 +3684,7 @@ export default function App() {
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} />
+          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -3034,20 +3708,20 @@ export default function App() {
               </button>
             </header>
             <div className="creator-channel-banner">
-              {detailProfile.photoURL || detailProfile.photo ? (
-                <img src={detailProfile.photoURL || detailProfile.photo} alt="" />
-              ) : (
-                <span>{detailProfile.name.charAt(0).toUpperCase()}</span>
-              )}
+              <ProfileImage
+                src={detailProfile.photoURL || detailProfile.photo}
+                alt=""
+                fallback={<span>{detailProfile.name.charAt(0).toUpperCase()}</span>}
+              />
               <div />
             </div>
             <section className="creator-channel-identity">
               <div className="creator-channel-avatar">
-                {detailProfile.photoURL || detailProfile.photo ? (
-                  <img src={detailProfile.photoURL || detailProfile.photo} alt="" />
-                ) : (
-                  <span>{detailProfile.name.charAt(0).toUpperCase()}</span>
-                )}
+                <ProfileImage
+                  src={detailProfile.photoURL || detailProfile.photo}
+                  alt=""
+                  fallback={<span>{detailProfile.name.charAt(0).toUpperCase()}</span>}
+                />
               </div>
               <div className="creator-channel-copy">
                 <h1>{detailProfile.name}{detailProfile.age ? `, ${detailProfile.age}` : ""}</h1>
@@ -3162,7 +3836,7 @@ export default function App() {
               </>
             )}
           </div>
-          <BottomNavigation page="discovery" navigate={navigate} />
+          <BottomNavigation page="discovery" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -3288,6 +3962,8 @@ export default function App() {
                   muted={shortMuted}
                   playsInline
                   preload={index === 0 ? "auto" : "metadata"}
+                  onClick={() => openShortFullscreen(video)}
+                  aria-label={`Play ${video.userName}'s short`}
                   onPlay={(event) => {
                     if (shortVideoRefs.current[activeShortIndex] === event.currentTarget) {
                       setShortPaused(false);
@@ -3355,24 +4031,36 @@ export default function App() {
                     <div className="shorts-actions">
                       <button
                         className={`shorts-action ${liked ? "liked" : ""}`}
-                        onClick={() =>
+                        onClick={() => {
+                          const nextLiked = !liked;
                           setShortLikes((current) => ({
                             ...current,
-                            [video.id]: !current[video.id],
-                          }))
-                        }
+                            [video.id]: nextLiked,
+                          }));
+                          setShortLikeCounts((counts) => {
+                            const next = { ...counts };
+                            next[video.id] = Math.max(
+                              0,
+                              (next[video.id] || 0) + (nextLiked ? 1 : -1),
+                            );
+                            return next;
+                          });
+                        }}
                         aria-label={liked ? "Unlike video" : "Like video"}
                       >
                         <Heart size={27} fill={liked ? "currentColor" : "none"} />
-                        <span>{liked ? "Liked" : "Like"}</span>
+                        <span>{shortLikeCounts[video.id] || 0}</span>
                       </button>
                       <button
                         className="shorts-action"
-                        onClick={() => showNotice("Comments are coming soon.")}
+                        onClick={() => {
+                          setCommentsOpenFor(video.id);
+                          setCommentDraft("");
+                        }}
                         aria-label="View comments"
                       >
                         <MessageCircle size={26} />
-                        <span>Comments</span>
+                        <span>{shortComments[video.id]?.length || 0}</span>
                       </button>
                       <button className="shorts-action" onClick={shareShort} aria-label="Share video">
                         <Share2 size={25} />
@@ -3396,8 +4084,188 @@ export default function App() {
           })}
         </main>
         <div className="app-bottom">
-          <BottomNavigation page="shorts" navigate={navigate} />
+          <BottomNavigation page="shorts" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
+        {commentsOpenFor && (
+          <>
+            <div className="shorts-comments-backdrop" onClick={() => setCommentsOpenFor(null)} />
+            <div className="shorts-comments-panel">
+            <div className="shorts-comments-header">
+              <button
+                className="shorts-comments-close"
+                type="button"
+                onClick={() => setCommentsOpenFor(null)}
+                aria-label="Close comments"
+              >
+                <X size={20} />
+              </button>
+              <h2 className="shorts-comments-title">Comments</h2>
+              <span className="shorts-comments-count">
+                {shortComments[commentsOpenFor]?.length || 0} comments
+              </span>
+            </div>
+            <div className="shorts-comments-list" ref={commentListRef}>
+              {(shortComments[commentsOpenFor] || []).map((comment) => {
+                const authorPhoto = comment.authorPhotoURL || photos[0];
+                const isReplyingToThis = replyingTo === comment.id;
+                return (
+                  <div
+                    className="shorts-comment"
+                    key={comment.id}
+                  >
+                    <div className="shorts-comment-avatar">
+                      {comment.authorPhotoURL ? (
+                        <img src={comment.authorPhotoURL} alt="" />
+                      ) : (
+                        <span
+                          className="shorts-comment-avatar-fallback"
+                          style={{ background: getAvatarGradient(comment.authorName) }}
+                        >
+                          {comment.authorName.charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="shorts-comment-body">
+                      <div className="shorts-comment-header">
+                        <span className="shorts-comment-name">{comment.authorName}</span>
+                        <span className="shorts-comment-time">{formatCommentTime(comment.createdAt)}</span>
+                      </div>
+                      <p className="shorts-comment-text">{comment.text}</p>
+                      <div className="shorts-comment-actions">
+                        <button
+                          className={`shorts-comment-like ${comment.likedByUser ? "liked" : ""}`}
+                          type="button"
+                          onClick={() => toggleShortCommentLike(commentsOpenFor, comment.id)}
+                          aria-label={comment.likedByUser ? "Unlike comment" : "Like comment"}
+                        >
+                          <Heart size={18} fill={comment.likedByUser ? "currentColor" : "none"} />
+                          <span>{comment.likeCount}</span>
+                        </button>
+                        <button
+                          className="shorts-comment-reply"
+                          type="button"
+                          onClick={() => {
+                            setReplyingTo(isReplyingToThis ? null : comment.id);
+                            if (isReplyingToThis) setReplyDraft("");
+                          }}
+                          aria-label={isReplyingToThis ? "Cancel reply" : "Reply"}
+                        >
+                          Reply
+                        </button>
+                        {comment.replies?.length && (
+                          <span className="shorts-comment-reply-count">
+                            {comment.replies.length} reply{comment.replies.length !== 1 ? "s" : ""}
+                          </span>
+                        )}
+                      </div>
+                      {(comment.replies || []).length > 0 && (
+                        <div className="shorts-comment-replies">
+                          {(comment.replies || []).map((reply) => {
+                            const replyPhoto = reply.authorPhotoURL || photos[0];
+                            return (
+                              <div
+                                className="shorts-comment-reply"
+                                key={reply.id}
+                              >
+                                <div className="shorts-comment-reply-avatar">
+                                  {reply.authorPhotoURL ? (
+                                    <img src={reply.authorPhotoURL} alt="" />
+                                  ) : (
+                                    <span
+                                      className="shorts-comment-reply-avatar-fallback"
+                                      style={{ background: getAvatarGradient(reply.authorName) }}
+                                    >
+                                      {reply.authorName.charAt(0).toUpperCase()}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="shorts-comment-reply-body">
+                                  <div className="shorts-comment-header">
+                                    <span className="shorts-comment-name">{reply.authorName}</span>
+                                    <span className="shorts-comment-time">{formatCommentTime(reply.createdAt)}</span>
+                                  </div>
+                                  <p className="shorts-comment-reply-text">{reply.text}</p>
+                                  <button
+                                    className={`shorts-comment-reply-like ${reply.likedByUser ? "liked" : ""}`}
+                                    type="button"
+                                    onClick={() => toggleShortReplyLike(commentsOpenFor, comment.id, reply.id)}
+                                    aria-label={reply.likedByUser ? "Unlike reply" : "Like reply"}
+                                  >
+                                    <Heart size={16} fill={reply.likedByUser ? "currentColor" : "none"} />
+                                    <span>{reply.likeCount}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {isReplyingToThis && (
+                        <div className="shorts-comment-reply-input">
+                          <textarea
+                            className="shorts-comment-reply-textarea"
+                            placeholder="Write a reply…"
+                            value={replyDraft}
+                            onChange={(event) => setReplyDraft(event.target.value)}
+                            rows={1}
+                          />
+                          <button
+                            className="shorts-comment-reply-post"
+                            type="button"
+                            disabled={!replyDraft.trim()}
+                            onClick={() => {
+                              addShortReply(commentsOpenFor, comment.id, replyDraft);
+                            }}
+                            aria-label="Post reply"
+                          >
+                            Reply
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {(shortComments[commentsOpenFor] || []).length === 0 && (
+                <div className="shorts-comments-empty">No comments yet. Be the first to comment.</div>
+              )}
+            </div>
+            <div className="shorts-comments-input">
+              <div className="shorts-comment-avatar">
+                {authUser?.photoURL ? (
+                  <img src={authUser.photoURL} alt="" />
+                ) : (
+                  <span
+                    className="shorts-comment-avatar-fallback"
+                    style={{ background: getAvatarGradient(authUser?.displayName || "C") }}
+                  >
+                    {(authUser?.displayName || "C").charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <textarea
+                className="shorts-comment-textarea"
+                placeholder="Add a comment…"
+                value={commentDraft}
+                onChange={(event) => setCommentDraft(event.target.value)}
+                rows={1}
+              />
+              <button
+                className="shorts-comment-post"
+                type="button"
+                disabled={!commentDraft.trim()}
+                onClick={() => {
+                  addShortComment(commentsOpenFor, commentDraft);
+                  window.setTimeout(() => commentTextareaRef.current?.focus(), 0);
+                }}
+                aria-label="Post comment"
+              >
+                Post
+              </button>
+            </div>
+          </div>
+          </>
+        )}
       </>
     );
   } else if (page === "messages") {
@@ -3441,11 +4309,11 @@ export default function App() {
                   aria-label="Add a story"
                 >
                   <span className="story-avatar story-add-avatar">
-                    {authUser?.photoURL ? (
-                      <img src={authUser.photoURL} alt="" />
-                    ) : (
-                      <span>{profileDisplayName.charAt(0).toUpperCase()}</span>
-                    )}
+                    <ProfileImage
+                      src={authUser?.photoURL}
+                      alt=""
+                      fallback={<span>{profileDisplayName.charAt(0).toUpperCase()}</span>}
+                    />
                     <i><Plus size={14} /></i>
                   </span>
                   <span>Your story</span>
@@ -3454,34 +4322,24 @@ export default function App() {
                   const latestStory = group.items[group.items.length - 1];
                   const isOwnStory = group.ownerId === authUser?.uid;
                   return (
-                    <div className="story-person" key={group.ownerId}>
-                      <button
-                        className="story-avatar-profile"
-                        type="button"
-                        onClick={() => showUserProfile({
-                          id: latestStory.ownerId,
-                          name: latestStory.ownerName,
-                          photoURL: latestStory.ownerPhotoURL,
-                        })}
-                        aria-label={`View ${isOwnStory ? "your" : latestStory.ownerName + "'s"} profile`}
-                      >
-                        <span className="story-avatar">
-                          {latestStory.ownerPhotoURL ? (
-                            <img src={latestStory.ownerPhotoURL} alt="" />
-                          ) : (
-                            <span>{(latestStory.ownerName || "C").charAt(0).toUpperCase()}</span>
-                          )}
-                        </span>
-                      </button>
-                      <button
-                        className="story-view-open"
-                        type="button"
-                        onClick={() => openStory(group.ownerId)}
-                        aria-label={`View ${isOwnStory ? "your" : latestStory.ownerName + "'s"} story`}
-                      >
+                    <button
+                      className="story-person story-open-button"
+                      key={group.ownerId}
+                      type="button"
+                      onClick={() => openStory(group.ownerId)}
+                      aria-label={`View ${isOwnStory ? "your" : (latestStory.ownerName || "Member") + "'s"} story`}
+                    >
+                      <span className="story-avatar">
+                        <ProfileImage
+                          src={latestStory.ownerPhotoURL}
+                          alt=""
+                          fallback={<span>{(latestStory.ownerName || "C").charAt(0).toUpperCase()}</span>}
+                        />
+                      </span>
+                      <span className="story-view-open">
                         {isOwnStory ? "Your story" : latestStory.ownerName || "Member"}
-                      </button>
-                    </div>
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -3538,8 +4396,16 @@ export default function App() {
                 const partnerId = conversation.members?.find(
                   (memberId) => memberId !== authUser?.uid,
                 );
-                const partnerName =
+                const fallbackPartnerName =
                   conversation.usernames?.[partnerId] || "CrushZone member";
+                const partnerProfile = partnerId
+                  ? conversationProfilesById[partnerId] || {
+                    id: partnerId,
+                    name: fallbackPartnerName,
+                    photoURL: "",
+                  }
+                  : null;
+                const partnerName = partnerProfile?.name || fallbackPartnerName;
                 const unread = isConversationUnread(conversation, authUser?.uid);
                 const pinned = Boolean(conversation.pinnedBy?.[authUser?.uid]);
                 const archived = Boolean(conversation.archivedBy?.[authUser?.uid]);
@@ -3551,25 +4417,37 @@ export default function App() {
                     <button
                       className="conversation-profile-link"
                       type="button"
-                      onClick={() => showUserProfile({ id: partnerId, name: partnerName })}
+                      onClick={() => showUserProfile({
+                        id: partnerId,
+                        name: partnerName,
+                        photoURL: partnerProfile?.photoURL || "",
+                      })}
                       aria-label={`View ${partnerName}'s profile`}
                     >
                       <span className="conversation-avatar fallback-avatar">
-                        {partnerName.charAt(0).toUpperCase()}
+                        <ProfileImage
+                          src={partnerProfile?.photoURL}
+                          alt=""
+                          fallback={partnerName.charAt(0).toUpperCase()}
+                        />
                       </span>
                     </button>
                     <div className={`conversation-text ${unread ? "is-unread" : ""}`}>
                       <button
                         className="conversation-profile-name"
                         type="button"
-                        onClick={() => showUserProfile({ id: partnerId, name: partnerName })}
+                        onClick={() => showUserProfile({
+                          id: partnerId,
+                          name: partnerName,
+                          photoURL: partnerProfile?.photoURL || "",
+                        })}
                       >
                         <strong>{partnerName}</strong>
                       </button>
                       <button
                         className="conversation-open-preview"
                         type="button"
-                        onClick={() => openChat(conversation)}
+                        onClick={() => openConversationFromMessages(conversation)}
                         aria-label={`Open chat with ${partnerName}`}
                       >
                         {conversation.lastMessage || "Start the conversation"}
@@ -3578,7 +4456,7 @@ export default function App() {
                     <button
                       className="conversation-meta conversation-open-preview"
                       type="button"
-                      onClick={() => openChat(conversation)}
+                      onClick={() => openConversationFromMessages(conversation)}
                       aria-label={`Open chat with ${partnerName}`}
                     >
                       <span className="conversation-time">
@@ -3643,6 +4521,9 @@ export default function App() {
             page="messages"
             navigate={navigate}
             unreadCount={unreadMessageCount}
+            crushCount={unseenLikeCount}
+            userPhotoURL={authUser?.photoURL || ""}
+            userName={profileDisplayName}
           />
         </div>
       </>
@@ -3666,11 +4547,11 @@ export default function App() {
                 })}
                 aria-label={`View ${currentChatName}'s profile`}
               >
-                {currentChatPhoto ? (
-                  <img src={currentChatPhoto} alt="" />
-                ) : (
-                  currentChatName.charAt(0).toUpperCase()
-                )}
+                <ProfileImage
+                  src={currentChatPhoto}
+                  alt=""
+                  fallback={currentChatName.charAt(0).toUpperCase()}
+                />
               </button>
               <div className="chat-header-copy">
                 <strong>{currentChatName}</strong>
@@ -4067,11 +4948,11 @@ export default function App() {
                   key={person.id}
                   onClick={() => showUserProfile(person)}
                 >
-                  {person.photoURL ? (
-                    <img src={person.photoURL} alt={`${person.username}'s profile`} />
-                  ) : (
-                    <span className="like-card-avatar">{person.username.charAt(0).toUpperCase()}</span>
-                  )}
+                  <ProfileImage
+                    src={person.photoURL}
+                    alt={`${person.username}'s profile`}
+                    fallback={<span className="like-card-avatar">{person.username.charAt(0).toUpperCase()}</span>}
+                  />
                   <span className="like-card-caption">
                     <strong>{person.username}</strong>
                     <Heart size={17} fill="currentColor" />
@@ -4082,7 +4963,7 @@ export default function App() {
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page="likes" navigate={navigate} />
+          <BottomNavigation page="likes" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -4101,13 +4982,24 @@ export default function App() {
               </button>
             </header>
             <div className="profile-cover">
-              {authUser?.photoURL ? (
-                <img className="profile-cover-image" src={authUser.photoURL} alt={`${profileDisplayName}'s profile`} />
-              ) : (
-                <div className="profile-cover-fallback" aria-hidden="true">
-                  {profileDisplayName.charAt(0).toUpperCase()}
-                </div>
+              {authUser?.photoURL && (
+                <ProfileImage
+                  className="profile-cover-backdrop"
+                  src={authUser.photoURL}
+                  alt=""
+                  aria-hidden="true"
+                />
               )}
+              <ProfileImage
+                className="profile-cover-image"
+                src={authUser?.photoURL}
+                alt={`${profileDisplayName}'s profile`}
+                fallback={
+                  <div className="profile-cover-fallback" aria-hidden="true">
+                    {profileDisplayName.charAt(0).toUpperCase()}
+                  </div>
+                }
+              />
               <div className="profile-cover-shade" />
               <div className="profile-photo-actions">
                 <button
@@ -4132,6 +5024,49 @@ export default function App() {
                   </button>
                 )}
               </div>
+              <div className="profile-summary-card">
+                <div className="profile-identity">
+                  <div>
+                    <h1>{profileDisplayName}, {profileAge}</h1>
+                    <p><MapPin size={14} /> Brooklyn, NY</p>
+                  </div>
+                  {authUser?.emailVerified && (
+                    <span className="profile-verified" aria-label="Verified account">
+                      <Check size={14} />
+                    </span>
+                  )}
+                </div>
+                <div className="profile-stats" aria-label="Profile connections">
+                  <button
+                    type="button"
+                    className="profile-stat"
+                    onClick={() => navigate("matches")}
+                    aria-label={`View ${matchedConversations.length} matches`}
+                  >
+                    <strong>{matchedConversations.length}</strong><span>Matches</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="profile-stat"
+                    onClick={() => navigate("likes")}
+                    aria-label={`View ${incomingLikes.length} likes`}
+                  >
+                    <strong>{incomingLikes.length}</strong><span>Likes</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="profile-stat"
+                    onClick={() => {
+                      setConnectionsTab("followers");
+                      navigate("followers");
+                    }}
+                    aria-label={`View ${followers.length} followers`}
+                  >
+                    <strong>{connectionsLoading ? "…" : followers.length}</strong>
+                    <span>Followers</span>
+                  </button>
+                </div>
+              </div>
               <input
                 ref={profilePhotoInput}
                 className="visually-hidden"
@@ -4140,42 +5075,6 @@ export default function App() {
                 onChange={uploadProfilePhoto}
                 aria-label="Choose a profile picture"
               />
-            </div>
-            <div className="profile-summary-card">
-              <div className="profile-identity">
-                <div>
-                  <h1>{profileDisplayName}, {profileAge}</h1>
-                  <p><MapPin size={15} /> Brooklyn, NY</p>
-                </div>
-                {authUser?.emailVerified && (
-                  <span className="profile-verified" aria-label="Verified account">
-                    <Check size={14} />
-                  </span>
-                )}
-              </div>
-              <div className="profile-stats" aria-label="Profile connections">
-                <button
-                  type="button"
-                  className="profile-stat"
-                  onClick={() => navigate("matches")}
-                  aria-label={`View ${matchedConversations.length} matches`}
-                >
-                  <strong>{matchedConversations.length}</strong><span>Matches</span>
-                </button>
-                <div><strong>—</strong><span>Likes</span></div>
-                <button
-                  type="button"
-                  className="profile-stat"
-                  onClick={() => {
-                    setConnectionsTab("followers");
-                    navigate("followers");
-                  }}
-                  aria-label={`View ${followers.length} followers`}
-                >
-                  <strong>{connectionsLoading ? "…" : followers.length}</strong>
-                  <span>Followers</span>
-                </button>
-              </div>
             </div>
             <section className="profile-section">
               <div className="profile-section-heading">
@@ -4286,7 +5185,7 @@ export default function App() {
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page="profile" navigate={navigate} />
+          <BottomNavigation page="profile" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -4371,7 +5270,7 @@ export default function App() {
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} />
+          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -4466,7 +5365,7 @@ export default function App() {
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} />
+          <BottomNavigation page={activeTab} navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -4537,7 +5436,7 @@ export default function App() {
           </section>
         </main>
         <div className="app-bottom">
-          <BottomNavigation page="settings" navigate={navigate} />
+          <BottomNavigation page="settings" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
         </div>
       </>
     );
@@ -4636,6 +5535,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setShortUploadOpen(false);
+                  setShortUploadQueue([]);
                   setShortUploadError("");
                 }}
                 aria-label="Close Short composer"
@@ -4652,34 +5552,75 @@ export default function App() {
                 disabled={shortUploadBusy}
               >
                 <Video size={22} />
-                <span>{shortUploadFile?.name || "Choose a video"}</span>
+                <span>{shortUploadQueue.length === 0 ? "Choose video(s)" : `Add more video(s)`}</span>
               </button>
               <input
                 ref={shortUploadInput}
                 className="visually-hidden"
                 type="file"
                 accept="video/mp4,video/webm,video/quicktime"
-                onChange={selectShortVideo}
-                aria-label="Choose a Short video"
+                multiple
+                onChange={selectShortVideos}
+                aria-label="Choose Short video(s)"
               />
-              <label className="sr-only" htmlFor="short-caption">Add a caption</label>
-              <textarea
-                id="short-caption"
-                className="composer-caption"
-                placeholder="Add a caption (optional)"
-                maxLength={240}
-                value={shortUploadCaption}
-                onChange={(event) => setShortUploadCaption(event.target.value)}
-                disabled={shortUploadBusy}
-              />
-              <p className="story-expiry-note">MP4, WebM, or MOV videos up to 50 MB.</p>
+              {shortUploadQueue.length > 0 && (
+                <div className="short-upload-queue">
+                  {shortUploadQueue.map((item) => (
+                    <div
+                      className="short-upload-queue-item"
+                      key={item.id}
+                    >
+                      <video
+                        className="short-upload-queue-preview"
+                        src={item.url}
+                        muted
+                        playsInline
+                        preload="metadata"
+                      />
+                      <div className="short-upload-queue-info">
+                        <span className="short-upload-queue-name">{item.file.name}</span>
+                        <input
+                          className="short-upload-queue-caption"
+                          type="text"
+                          placeholder="Add a caption…"
+                          maxLength={240}
+                          value={item.caption}
+                          disabled={shortUploadBusy}
+                          onChange={(event) => {
+                            const caption = event.target.value;
+                            setShortUploadQueue((current) =>
+                              current.map((entry) =>
+                                entry.id === item.id ? { ...entry, caption } : entry,
+                              ),
+                            );
+                          }}
+                        />
+                      </div>
+                      <button
+                        className="short-upload-queue-remove"
+                        type="button"
+                        onClick={() => removeShortUploadItem(item.id)}
+                        disabled={shortUploadBusy}
+                        aria-label="Remove video"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="story-expiry-note">MP4, WebM, or MOV videos up to 50 MB each. You can add several.</p>
               {shortUploadError && <p className="chat-error" role="alert">{shortUploadError}</p>}
               <button
                 className="button button-primary composer-submit"
                 type="submit"
-                disabled={shortUploadBusy}
+                disabled={shortUploadBusy || shortUploadQueue.length === 0}
               >
-                {shortUploadBusy ? "Uploading…" : "Post Short"}
+                {shortUploadBusy
+                  ? "Uploading…"
+                  : shortUploadQueue.length === 1
+                    ? "Preview & Post"
+                    : `Post ${shortUploadQueue.length} Shorts`}
               </button>
             </form>
           </section>
@@ -4785,11 +5726,11 @@ export default function App() {
                 aria-label={`View ${activeStory.ownerName || "Member"}'s profile`}
               >
                 <span className="story-viewer-avatar">
-                  {activeStory.ownerPhotoURL ? (
-                    <img src={activeStory.ownerPhotoURL} alt="" />
-                  ) : (
-                    (activeStory.ownerName || "C").charAt(0).toUpperCase()
-                  )}
+                  <ProfileImage
+                    src={activeStory.ownerPhotoURL}
+                    alt=""
+                    fallback={(activeStory.ownerName || "C").charAt(0).toUpperCase()}
+                  />
                 </span>
                 <strong>
                   {activeStory.ownerId === authUser?.uid
@@ -4831,6 +5772,133 @@ export default function App() {
           </section>
         </div>
       )}
+      {fullscreenVideos.length > 0 && (
+        <div
+          className="shorts-fullscreen-backdrop"
+          role="presentation"
+          onClick={closeShortFullscreen}
+        >
+          <div
+            className="shorts-fullscreen"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Full screen short"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div
+              className="shorts-fullscreen-scroll"
+              ref={fullscreenScrollRef}
+            >
+              {fullscreenVideos.map((video, index) => (
+                <section
+                  className="shorts-fullscreen-slide"
+                  key={video.id}
+                  aria-label={`Short ${index + 1} of ${fullscreenVideos.length}`}
+                >
+                  <video
+                    ref={(element) => {
+                      fullscreenVideoRefs.current[index] = element;
+                    }}
+                    className="shorts-fullscreen-video"
+                    src={video.src}
+                    poster={video.image}
+                    playsInline
+                    loop
+                    preload="metadata"
+                    onClick={(event) => event.stopPropagation()}
+                  />
+                </section>
+              ))}
+            </div>
+            <header className="shorts-fullscreen-header">
+              <button
+                className="shorts-fullscreen-creator"
+                type="button"
+                onClick={() => {
+                  const video = currentFullscreen;
+                  closeShortFullscreen();
+                  if (video) {
+                    showUserProfile(
+                      {
+                        id: video.ownerId,
+                        name: video.userName,
+                        username: video.userName,
+                        photoURL: video.image,
+                      },
+                      { showOwnPublicProfile: true },
+                    );
+                  }
+                }}
+                aria-label={`View ${currentFullscreen?.userName || "creator"}'s profile`}
+              >
+                <span className="shorts-fullscreen-avatar">
+                  <ProfileImage
+                    src={currentFullscreen?.image}
+                    alt=""
+                    fallback={(currentFullscreen?.userName || "C").charAt(0).toUpperCase()}
+                  />
+                </span>
+                <span className="shorts-fullscreen-creator-name">
+                  {currentFullscreen?.userName || "CrushZone member"}
+                </span>
+              </button>
+              <button
+                className="shorts-fullscreen-close"
+                type="button"
+                onClick={closeShortFullscreen}
+                aria-label="Close full screen"
+              >
+                <X size={22} />
+              </button>
+            </header>
+            <div className="shorts-fullscreen-actions">
+              <button
+                className={`shorts-action ${Boolean(shortLikes[currentFullscreen?.id]) ? "liked" : ""}`}
+                type="button"
+                onClick={() => {
+                  const video = currentFullscreen;
+                  if (!video) return;
+                  const liked = Boolean(shortLikes[video.id]);
+                  setShortLikes((current) => ({ ...current, [video.id]: !liked }));
+                  setShortLikeCounts((counts) => {
+                    const next = { ...counts };
+                    next[video.id] = Math.max(0, (next[video.id] || 0) + (liked ? -1 : 1));
+                    return next;
+                  });
+                }}
+                aria-label="Like video"
+              >
+                <Heart size={28} fill={shortLikes[currentFullscreen?.id] ? "currentColor" : "none"} />
+                <span>{shortLikeCounts[currentFullscreen?.id] || 0}</span>
+              </button>
+              <button
+                className="shorts-action"
+                type="button"
+                onClick={() => {
+                  setCommentsOpenFor(currentFullscreen?.id || "");
+                  setCommentDraft("");
+                }}
+                aria-label="View comments"
+              >
+                <MessageCircle size={28} />
+                <span>{shortComments[currentFullscreen?.id]?.length || 0}</span>
+              </button>
+              <button className="shorts-action" type="button" onClick={shareShort} aria-label="Share video">
+                <Share2 size={28} />
+                <span>Share</span>
+              </button>
+            </div>
+            <div className="shorts-fullscreen-bottom">
+              <p className="shorts-fullscreen-caption">
+                {currentFullscreen?.caption || `Shared by ${currentFullscreen?.userName || "CrushZone member"}.`}
+              </p>
+            </div>
+            <div className="shorts-fullscreen-counter">
+              {fullscreenIndex + 1} / {fullscreenVideos.length}
+            </div>
+          </div>
+        </div>
+      )}
       {showChatPhotoViewer && page === "chat" && (
         <div
           className="photo-viewer-backdrop"
@@ -4852,13 +5920,15 @@ export default function App() {
             >
               <X size={22} />
             </button>
-            {currentChatPhoto ? (
-              <img src={currentChatPhoto} alt={`${currentChatName}'s profile`} />
-            ) : (
-              <span className="photo-viewer-fallback">
-                {currentChatName.charAt(0).toUpperCase()}
-              </span>
-            )}
+            <ProfileImage
+              src={currentChatPhoto}
+              alt={`${currentChatName}'s profile`}
+              fallback={
+                <span className="photo-viewer-fallback">
+                  {currentChatName.charAt(0).toUpperCase()}
+                </span>
+              }
+            />
             <strong>{currentChatName}</strong>
           </section>
         </div>
@@ -4873,11 +5943,11 @@ export default function App() {
           >
             <header className="call-dialog-header">
               <span className="call-peer-avatar">
-                {callPeerPhoto ? (
-                  <img src={callPeerPhoto} alt="" />
-                ) : (
-                  callPeerName.charAt(0).toUpperCase()
-                )}
+                <ProfileImage
+                  src={callPeerPhoto}
+                  alt=""
+                  fallback={callPeerName.charAt(0).toUpperCase()}
+                />
               </span>
               <div>
                 <h2 id="call-dialog-title">{callPeerName}</h2>

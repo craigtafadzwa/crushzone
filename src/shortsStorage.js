@@ -1,4 +1,5 @@
 const likesKey = "crushzone.shorts.likes.v1";
+const likeCountsKey = "crushzone.shorts.likeCounts.v1";
 
 export async function fetchCommunityShorts(supabase, ownerId = null) {
   let shortsQuery = supabase
@@ -65,4 +66,63 @@ export function readShortLikes() {
 
 export function saveShortLikes(likes) {
   localStorage.setItem(likesKey, JSON.stringify(likes));
+}
+
+export function readShortLikeCounts() {
+  try {
+    const stored = localStorage.getItem(likeCountsKey);
+    if (!stored) return {};
+
+    const counts = JSON.parse(stored);
+    if (!counts || typeof counts !== "object" || Array.isArray(counts)) return {};
+
+    return Object.fromEntries(
+      Object.entries(counts).filter(
+        ([id, count]) => id.length > 0 && typeof count === "number" && Number.isFinite(count),
+      ),
+    );
+  } catch (error) {
+    console.warn("Could not read short like counts.", error);
+    return {};
+  }
+}
+
+export function saveShortLikeCounts(counts) {
+  localStorage.setItem(likeCountsKey, JSON.stringify(counts));
+}
+
+const commentsKey = "crushzone.shorts.comments.v1";
+
+export function readShortComments(videoId) {
+  try {
+    const stored = localStorage.getItem(commentsKey);
+    if (!stored) return [];
+
+    const all = JSON.parse(stored);
+    if (!all || typeof all !== "object" || Array.isArray(all)) return [];
+
+    return Array.isArray(all[videoId]) ? all[videoId] : [];
+  } catch (error) {
+    console.warn("Could not read short comments.", error);
+    return [];
+  }
+}
+
+export function saveShortComments(videoId, comments) {
+  try {
+    const stored = localStorage.getItem(commentsKey);
+    let all = {};
+    if (stored) {
+      try {
+        all = JSON.parse(stored);
+      } catch {
+        all = {};
+      }
+      if (!all || typeof all !== "object" || Array.isArray(all)) all = {};
+    }
+    all[videoId] = comments;
+    localStorage.setItem(commentsKey, JSON.stringify(all));
+  } catch (error) {
+    console.warn("Could not save short comments.", error);
+  }
 }
