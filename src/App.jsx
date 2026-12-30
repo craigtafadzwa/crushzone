@@ -2563,15 +2563,11 @@ export default function App() {
         .maybeSingle();
       if (reciprocalError) throw reciprocalError;
       if (reciprocal) {
-        if (page === "discovery") {
-          setViewedProfile(profile);
-          setProfileReturnPage("discovery");
-        }
         showNotice("It's a match!");
       } else {
-        if (page === "discovery") advanceProfile();
         showNotice("Like sent.");
       }
+      if (page === "discovery") advanceProfile();
     } catch (error) {
       showNotice(getFirestoreErrorMessage(error));
     } finally {
