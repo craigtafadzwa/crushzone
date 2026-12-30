@@ -460,7 +460,21 @@ async function ensureUserProfile(user) {
 function formatChatTime(timestamp) {
   const date = timestamp instanceof Date ? timestamp : timestamp ? new Date(timestamp) : null;
   if (!date) return "";
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const messageDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  let label = "";
+  if (messageDay.getTime() === today.getTime()) {
+    label = "Today";
+  } else if (messageDay.getTime() === yesterday.getTime()) {
+    label = "Yesterday";
+  } else {
+    label = date.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return `${label} ${time}`;
 }
 
 function timestampMillis(timestamp) {
@@ -4150,6 +4164,19 @@ export default function App() {
                           {video.userName}
                           </span>
                         </button>
+                        {video.ownerId && video.ownerId !== authUser?.uid && (
+                          <button
+                            className={`shorts-follow-button ${followingIds.has(video.ownerId) ? "following" : ""}`}
+                            type="button"
+                            onClick={() => toggleFollow(video.ownerId)}
+                            disabled={followBusyId === video.ownerId}
+                            aria-pressed={followingIds.has(video.ownerId)}
+                          >
+                            {followBusyId === video.ownerId
+                              ? "Saving…"
+                              : followingIds.has(video.ownerId) ? "Following" : "Follow"}
+                          </button>
+                        )}
                       </div>
                       <p>{video.caption || `Shared by ${video.userName}.`}</p>
                       <span className="shorts-audio">Shared on CrushZone</span>

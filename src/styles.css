@@ -1226,6 +1226,31 @@ p {
   text-decoration: underline;
 }
 
+.shorts-follow-button {
+  min-width: 78px;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 18px;
+  color: white;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.shorts-follow-button.following {
+  color: var(--ink);
+  background: white;
+  border-color: white;
+}
+
+.shorts-follow-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 .creator-follow {
   padding: 5px 9px;
   border: 1px solid rgba(255, 255, 255, 0.8);
