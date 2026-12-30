@@ -1240,10 +1240,20 @@ p {
   transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
+.shorts-follow-button:hover:not(.following):not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+}
+
 .shorts-follow-button.following {
-  color: var(--ink);
-  background: white;
-  border-color: white;
+  color: white;
+  background: linear-gradient(135deg, #ff3f94, #ff6c85);
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(255, 63, 148, 0.4);
+}
+
+.shorts-follow-button.following:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ff2a84, #ff5575);
+  box-shadow: 0 2px 12px rgba(255, 63, 148, 0.6);
 }
 
 .shorts-follow-button:disabled {
