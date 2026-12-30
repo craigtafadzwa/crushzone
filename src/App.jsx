@@ -2078,6 +2078,13 @@ export default function App() {
         birthday: birthday || null,
       });
       if (error && error.code !== "42703") throw error;
+      if (error?.code === "42703") {
+        const { error: retryError } = await supabase.from("profiles").upsert({
+          id: authUser.uid,
+          interests: selectedInterests,
+        });
+        if (retryError) console.warn("Could not save profile interests.", retryError);
+      }
     } catch (error) {
       console.warn("Could not save profile interests.", error);
     }
@@ -2087,16 +2094,23 @@ export default function App() {
       showNotice("Sign in to save profile changes.");
       return;
     }
+    const basePayload = {
+      id: authUser.uid,
+      username: name.trim() || `member_${authUser.uid.slice(0, 8)}`,
+      username_normalized: (name.trim() || `member_${authUser.uid.slice(0, 8)}`).toLowerCase(),
+      interests: selectedInterests,
+      updated_at: new Date().toISOString(),
+    };
     try {
       const { error } = await supabase.from("profiles").upsert({
-        id: authUser.uid,
-        username: name.trim() || `member_${authUser.uid.slice(0, 8)}`,
-        username_normalized: (name.trim() || `member_${authUser.uid.slice(0, 8)}`).toLowerCase(),
+        ...basePayload,
         birthday: birthday || null,
-        interests: selectedInterests,
-        updated_at: new Date().toISOString(),
       });
       if (error && error.code !== "42703") throw error;
+      if (error?.code === "42703") {
+        const { error: retryError } = await supabase.from("profiles").upsert(basePayload);
+        if (retryError) throw retryError;
+      }
       if (auth.currentUser) {
         await updateProfile(auth.currentUser, { displayName: name.trim() || auth.currentUser.displayName });
         setAuthUser({ ...auth.currentUser, displayName: name.trim() || auth.currentUser.displayName });
