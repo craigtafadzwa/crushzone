@@ -2097,6 +2097,14 @@ body:has(.app-shell.discovery-home) {
   color: #b8a7cc;
 }
 
+.discovery-home .discovery-search-status {
+  margin: -2px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+}
+
 .discovery-members {
   padding: clamp(9px, 2.2vw, 12px) clamp(11px, 3vw, 15px);
   border: 1px solid var(--glass-border);
@@ -4158,6 +4166,11 @@ body:has(.app-shell.discovery-home) {
   color: var(--pink);
 }
 
+.like-card-distance {
+  font-size: 10px;
+  color: var(--muted);
+}
+
 .profile-content {
   padding: 0 22px 26px;
 }
@@ -5007,7 +5020,7 @@ body:has(.app-shell.discovery-home) {
 
 .story-person {
   display: flex;
-  width: 60px;
+  width: 80px;
   flex: none;
   flex-direction: column;
   align-items: center;
@@ -5039,8 +5052,10 @@ body:has(.app-shell.discovery-home) {
 .story-view-open {
   width: 100%;
   overflow: hidden;
-  color: var(--muted);
-  font-size: 9px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5310,21 +5325,27 @@ body:has(.app-shell.discovery-home) {
 
 .story-viewer-backdrop {
   z-index: 40;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.88);
+  padding: 0;
+  background: rgba(0, 0, 0, 0.92);
 }
 
 .story-viewer {
   position: relative;
   display: flex;
-  width: min(100%, 390px);
-  height: min(82dvh, 700px);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: 0;
   color: #fff;
-  background: #111;
-  box-shadow: 0 15px 50px rgba(0, 0, 0, 0.4);
+  background: transparent;
+  box-shadow: none;
+}
+
+.story-viewer-spacer {
+  flex: 1;
 }
 
 .story-progress {
@@ -5392,6 +5413,25 @@ body:has(.app-shell.discovery-home) {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.story-viewer-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px 16px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
+}
+
+.story-viewer-footer .story-viewer-owner {
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.story-viewer-footer .story-viewer-avatar {
+  width: 34px;
+  height: 34px;
 }
 
 .story-viewer-close,

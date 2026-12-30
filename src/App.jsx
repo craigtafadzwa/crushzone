@@ -216,6 +216,20 @@ function getProfilePhoto(profile) {
   return typeof photoURL === "string" ? photoURL.trim() : "";
 }
 
+function profileFromRow(row) {
+  const profile = toProfile(row);
+  const resolvedPhoto = getProfilePhoto(profile);
+  return {
+    ...profile,
+    name: profile.username,
+    photo: resolvedPhoto,
+    photoURL: resolvedPhoto,
+    bio: "",
+    interests: Array.isArray(row.interests) ? row.interests : [],
+    birthday: row.birthday || "",
+  };
+}
+
 function isValidCoords(latitude, longitude) {
   return (
     typeof latitude === "number" &&
@@ -582,6 +596,9 @@ export default function App() {
   const [discoveryHistory, setDiscoveryHistory] = useState([]);
   const [discoverySwipeOffset, setDiscoverySwipeOffset] = useState(0);
   const [discoverySearch, setDiscoverySearch] = useState("");
+  const [discoverySearchResults, setDiscoverySearchResults] = useState([]);
+  const [discoverySearchLoading, setDiscoverySearchLoading] = useState(false);
+  const [discoverySearchLocal, setDiscoverySearchLocal] = useState(false);
   const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
   const [showCreateComposer, setShowCreateComposer] = useState(false);
   const [createType, setCreateType] = useState("post");
@@ -702,6 +719,8 @@ export default function App() {
   const shortFeedRef = useRef(null);
   const shortVideoRefs = useRef([]);
   const discoverySearchRef = useRef(null);
+  const discoverySearchRequestId = useRef(0);
+  const discoverySearchRpcBroken = useRef(false);
   const shortUploadInput = useRef(null);
   const commentListRef = useRef(null);
   const commentTextareaRef = useRef(null);
@@ -749,12 +768,25 @@ export default function App() {
       Number(!a.photoURL) - Number(!b.photoURL) ||
       getDailyRank(a, dailySeed) - getDailyRank(b, dailySeed),
     );
-  const matchingProfiles = recommendableProfiles.filter((profile) =>
+  const localMatchingProfiles = recommendableProfiles.filter((profile) =>
     [profile.name, profile.bio, ...profile.interests]
       .join(" ")
       .toLowerCase()
       .includes(searchTerm),
   );
+  const hasSearchQuery = Boolean(discoverySearch.trim());
+  const matchingProfiles = hasSearchQuery
+    ? discoverySearchLocal
+      ? localMatchingProfiles
+      : discoverySearchResults
+    : recommendableProfiles;
+  const searchStatus = hasSearchQuery
+    ? discoverySearchLoading
+      ? "Searching members…"
+      : discoverySearchLocal
+        ? "Searching loaded profiles…"
+        : `${matchingProfiles.length} result${matchingProfiles.length === 1 ? "" : "s"}`
+    : "";
   const currentProfile = matchingProfiles.length
     ? matchingProfiles[feedIndex % matchingProfiles.length]
     : null;
@@ -1020,6 +1052,48 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    if (!supabaseConfigured || !supabase || !authUser?.uid || !authUser.emailVerified) return;
+    let active = true;
+    const loadUserProfile = async () => {
+      const selectColumns = "username, birthday";
+      const { data, error } = await supabase
+        .from("profiles")
+        .select(selectColumns)
+        .eq("id", authUser.uid)
+        .maybeSingle();
+      if (error) {
+        if (error.code === "42703" || (error.message && error.message.includes("column"))) {
+          const { data: fallback, error: fallbackError } = await supabase
+            .from("profiles")
+            .select("username")
+            .eq("id", authUser.uid)
+            .maybeSingle();
+          if (fallbackError) throw fallbackError;
+          if (!active) return;
+          if (fallback?.username) {
+            setName(fallback.username);
+          }
+          return;
+        }
+        throw error;
+      }
+      if (!active) return;
+      if (data?.username) {
+        setName(data.username);
+      }
+      if (data?.birthday) {
+        setBirthday(data.birthday);
+      }
+    };
+    loadUserProfile().catch((error) => {
+      console.warn("Could not load user profile.", error);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authUser?.uid, authUser?.emailVerified, supabaseConfigured, supabase]);
+
+  useEffect(() => {
     if (page !== "discovery") {
       setDiscoveryLoading(false);
       return undefined;
@@ -1040,20 +1114,34 @@ export default function App() {
     setDiscoveryError("");
     let active = true;
     const loadProfiles = async () => {
+      const baseColumns = "id, username, username_normalized, photo_url";
+      const withLocation = `${baseColumns}, latitude, longitude, location_updated_at`;
+      const withInterests = `${withLocation}, interests`;
       let result = await supabase
         .from("profiles")
-        .select("id, username, username_normalized, photo_url, latitude, longitude, location_updated_at")
+        .select(withInterests)
         .neq("id", authUser.uid)
         .order("username")
         .limit(100);
       if (result.error?.code === "42703") {
-        setLocationSchemaMissing(true);
-        result = await supabase
+        let retry = await supabase
           .from("profiles")
-          .select("id, username, username_normalized, photo_url")
+          .select(withLocation)
           .neq("id", authUser.uid)
           .order("username")
           .limit(100);
+        if (retry.error?.code === "42703") {
+          retry = await supabase
+            .from("profiles")
+            .select(baseColumns)
+            .neq("id", authUser.uid)
+            .order("username")
+            .limit(100);
+          setLocationSchemaMissing(true);
+        } else {
+          setLocationSchemaMissing(false);
+        }
+        result = retry;
       } else if (!result.error) {
         setLocationSchemaMissing(false);
       }
@@ -1061,19 +1149,8 @@ export default function App() {
       if (error) throw error;
       if (!active) return;
       setDiscoveryProfiles((data || [])
-        .filter((row) => row.id && row.id !== authUser.uid)
-        .map((row) => {
-          const profile = toProfile(row);
-          const resolvedPhoto = getProfilePhoto(profile);
-          return {
-            ...profile,
-            name: profile.username,
-            photo: resolvedPhoto,
-            photoURL: resolvedPhoto,
-            bio: "",
-            interests: [],
-          };
-        }));
+          .filter((row) => row.id && row.id !== authUser.uid)
+          .map(profileFromRow));
       setDiscoveryLoading(false);
     };
     loadProfiles().catch((error) => {
@@ -1093,6 +1170,68 @@ export default function App() {
       unsubscribe();
     };
   }, [authUser?.emailVerified, authUser?.uid, page]);
+
+  useEffect(() => {
+    const term = discoverySearch.trim();
+    if (
+      page !== "discovery" ||
+      !supabaseConfigured ||
+      !supabase ||
+      !authUser?.uid ||
+      !authUser.emailVerified
+    ) {
+      setDiscoverySearchResults([]);
+      setDiscoverySearchLoading(false);
+      setDiscoverySearchLocal(false);
+      return undefined;
+    }
+    if (!term) {
+      setDiscoverySearchResults([]);
+      setDiscoverySearchLoading(false);
+      setDiscoverySearchLocal(false);
+      return undefined;
+    }
+    let active = true;
+    const requestId = ++discoverySearchRequestId.current;
+    setDiscoverySearchLoading(true);
+    const timer = window.setTimeout(async () => {
+      if (discoverySearchRpcBroken.current) {
+        if (active && requestId === discoverySearchRequestId.current) {
+          setDiscoverySearchLocal(true);
+          setDiscoverySearchLoading(false);
+        }
+        return;
+      }
+      try {
+        const { data, error } = await supabase.rpc("search_profiles", {
+          p_query: term,
+          p_limit: 50,
+        });
+        if (error) throw error;
+        if (!active || requestId !== discoverySearchRequestId.current) return;
+        setDiscoverySearchLocal(false);
+        setDiscoverySearchResults(
+          (data || [])
+            .filter((row) => row.id && row.id !== authUser.uid)
+            .map(profileFromRow),
+        );
+      } catch (error) {
+        if (!active || requestId !== discoverySearchRequestId.current) return;
+        if (error?.code === "42883" || error?.code === "PGRST202") {
+          discoverySearchRpcBroken.current = true;
+        }
+        setDiscoverySearchLocal(true);
+      } finally {
+        if (active && requestId === discoverySearchRequestId.current) {
+          setDiscoverySearchLoading(false);
+        }
+      }
+    }, 300);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [discoverySearch, page, supabaseConfigured, supabase, authUser?.uid, authUser?.emailVerified]);
 
   useEffect(() => {
     if (!supabase || !authUser?.uid || !authUser.emailVerified) return undefined;
@@ -1930,6 +2069,43 @@ export default function App() {
       return next;
     });
   };
+  const saveProfileInterests = async () => {
+    if (!supabase || !authUser?.uid) return;
+    try {
+      const { error } = await supabase.from("profiles").upsert({
+        id: authUser.uid,
+        interests: selectedInterests,
+        birthday: birthday || null,
+      });
+      if (error && error.code !== "42703") throw error;
+    } catch (error) {
+      console.warn("Could not save profile interests.", error);
+    }
+  };
+  const saveProfileChanges = async () => {
+    if (!supabase || !authUser?.uid) {
+      showNotice("Sign in to save profile changes.");
+      return;
+    }
+    try {
+      const { error } = await supabase.from("profiles").upsert({
+        id: authUser.uid,
+        username: name.trim() || `member_${authUser.uid.slice(0, 8)}`,
+        username_normalized: (name.trim() || `member_${authUser.uid.slice(0, 8)}`).toLowerCase(),
+        birthday: birthday || null,
+        interests: selectedInterests,
+        updated_at: new Date().toISOString(),
+      });
+      if (error && error.code !== "42703") throw error;
+      if (auth.currentUser) {
+        await updateProfile(auth.currentUser, { displayName: name.trim() || auth.currentUser.displayName });
+        setAuthUser({ ...auth.currentUser, displayName: name.trim() || auth.currentUser.displayName });
+      }
+      showNotice("Your profile has been updated.");
+    } catch (error) {
+      showNotice(getFirestoreErrorMessage(error));
+    }
+  };
   const openAuth = (mode) => {
     setAuthMode(mode);
     setAuthError("");
@@ -1985,7 +2161,7 @@ export default function App() {
         .eq("id", auth.currentUser.uid);
       if (profileError) throw profileError;
       await updateProfile(auth.currentUser, { photoURL });
-      setAuthUser({ ...auth.currentUser });
+      setAuthUser({ ...auth.currentUser, photoURL });
       showNotice("Your profile picture has been updated.");
     } catch (error) {
       console.error("Could not upload the profile picture.", error);
@@ -3413,6 +3589,7 @@ export default function App() {
               } else if (selectedInterests.length < 3) {
                 showNotice("Choose at least 3 interests to continue.");
               } else {
+                saveProfileInterests();
                 navigate("discovery");
               }
             }}
@@ -3523,6 +3700,9 @@ export default function App() {
                 />
               </label>
             )}
+            {searchStatus && (
+              <p className="discovery-search-status" role="status">{searchStatus}</p>
+            )}
             {activeNowProfiles.length > 0 && (
               <section className="discovery-members" aria-label="Active members">
                 <div className="discovery-section-heading">
@@ -3562,7 +3742,7 @@ export default function App() {
                 </div>
               </section>
             )}
-            <button className="discovery-likes-link" type="button" onClick={() => navigate("likes")}>
+            <button className="discovery-likes-link" type="button" onClick={() => navigate("radar")}>
               <span className="discovery-likes-icon"><RadarSweepIcon /></span>
               <span className="discovery-likes-copy">
                 <strong>Crush Radar</strong>
@@ -3577,6 +3757,8 @@ export default function App() {
               <div className="discovery-empty" role="status">Loading members…</div>
             ) : discoveryError ? (
               <div className="discovery-empty" role="alert">{discoveryError}</div>
+            ) : hasSearchQuery && discoverySearchLoading ? (
+              <div className="discovery-empty" role="status">Searching members…</div>
             ) : matchingProfiles.length && currentProfile ? (
               <div className="discovery-card">
                 <div
@@ -3670,12 +3852,14 @@ export default function App() {
               <div className="discovery-empty">
                 <Search size={25} />
                 <strong>
-                  {recommendableProfiles.length
+                  {hasSearchQuery
                     ? "No profiles found"
-                    : "No members to discover yet"}
+                    : recommendableProfiles.length
+                      ? "No profiles found"
+                      : "No members to discover yet"}
                 </strong>
                 <span>
-                  {recommendableProfiles.length
+                  {hasSearchQuery || recommendableProfiles.length
                     ? "Try another name or interest."
                     : "More CrushZone members will appear here when they join."}
                 </span>
@@ -4328,6 +4512,7 @@ export default function App() {
                       type="button"
                       onClick={() => openStory(group.ownerId)}
                       aria-label={`View ${isOwnStory ? "your" : (latestStory.ownerName || "Member") + "'s"} story`}
+                      title={isOwnStory ? "Your story" : latestStory.ownerName || "Member"}
                     >
                       <span className="story-avatar">
                         <ProfileImage
@@ -4967,6 +5152,66 @@ export default function App() {
         </div>
       </>
     );
+  } else if (page === "radar") {
+    const radiusKm = distance * 1.60934;
+    const radarProfiles = userLocation && isValidCoords(userLocation.latitude, userLocation.longitude)
+      ? discoveryProfilesWithDistance.filter(
+          (profile) =>
+            profile.id &&
+            profile.id !== authUser?.uid &&
+            typeof profile.distanceKm === "number" &&
+            profile.distanceKm <= radiusKm,
+        )
+          .sort((a, b) => a.distanceKm - b.distanceKm)
+      : [];
+    const radarDescription = !userLocation
+      ? "Enable location to see crushes near you."
+      : radarProfiles.length === 0
+        ? `No crushes within ${distance} miles.`
+        : radarProfiles.length === 1
+          ? `1 crush within ${distance} miles.`
+          : `${radarProfiles.length} crushes within ${distance} miles.`;
+    content = (
+      <>
+        <main className="page-scroll">
+          <section className="page-content likes-content">
+            <h1 className="page-title">Crush Radar</h1>
+            <p className="page-subtitle">{radarDescription}</p>
+            {!userLocation && (
+              <p>Turn on location in your device settings to see nearby crushes.</p>
+            )}
+            {userLocation && !radarProfiles.length && (
+              <p>No crushes found within your radius. Try increasing your maximum distance in settings.</p>
+            )}
+            <div className="likes-grid">
+              {radarProfiles.map((person) => (
+                <button
+                  className="like-card"
+                  key={person.id}
+                  onClick={() => showUserProfile(person)}
+                >
+                  <ProfileImage
+                    src={person.photoURL}
+                    alt={`${person.name}'s profile`}
+                    fallback={<span className="like-card-avatar">{person.name.charAt(0).toUpperCase()}</span>}
+                  />
+                  <span className="like-card-caption">
+                    <strong>{person.name}</strong>
+                    {person.age ? <span>, {person.age}</span> : null}
+                    {typeof person.distanceKm === "number" ? (
+                      <span className="like-card-distance">{formatDistanceAway(person.distanceKm)} away</span>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </main>
+        <div className="app-bottom">
+          <BottomNavigation page="radar" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
+        </div>
+      </>
+    );
   } else if (page === "profile") {
     content = (
       <>
@@ -5177,7 +5422,7 @@ export default function App() {
                   onChange={(event) => setDistance(Number(event.target.value))}
                   aria-label="Maximum distance"
                 />
-                <button className="button button-primary profile-save-button" onClick={() => showNotice("Your profile has been updated.")}>
+                <button className="button button-primary profile-save-button" onClick={saveProfileChanges}>
                   Save Changes
                 </button>
               </div>
@@ -5715,6 +5960,27 @@ export default function App() {
               ))}
             </div>
             <header className="story-viewer-header">
+              <span className="story-viewer-spacer" aria-hidden="true" />
+              <button
+                className="story-viewer-close"
+                type="button"
+                onClick={() => setStoryViewer(null)}
+                aria-label="Close story"
+              >
+                <X size={20} />
+              </button>
+            </header>
+            <div className="story-media">
+              {activeStory.mediaType === "video" ? (
+                <video src={activeStory.mediaUrl} autoPlay controls playsInline />
+              ) : (
+                <img src={activeStory.mediaUrl} alt={activeStory.caption || "Story"} />
+              )}
+              {activeStory.caption && (
+                <p className="story-caption">{activeStory.caption}</p>
+              )}
+            </div>
+            <div className="story-viewer-footer">
               <button
                 className="story-viewer-owner"
                 type="button"
@@ -5738,24 +6004,6 @@ export default function App() {
                     : activeStory.ownerName || "CrushZone member"}
                 </strong>
               </button>
-              <button
-                className="story-viewer-close"
-                type="button"
-                onClick={() => setStoryViewer(null)}
-                aria-label="Close story"
-              >
-                <X size={20} />
-              </button>
-            </header>
-            <div className="story-media">
-              {activeStory.mediaType === "video" ? (
-                <video src={activeStory.mediaUrl} autoPlay controls playsInline />
-              ) : (
-                <img src={activeStory.mediaUrl} alt={activeStory.caption || "Story"} />
-              )}
-              {activeStory.caption && (
-                <p className="story-caption">{activeStory.caption}</p>
-              )}
             </div>
             <button
               className="story-step story-step-previous"
