@@ -2567,7 +2567,7 @@ export default function App() {
           setViewedProfile(profile);
           setProfileReturnPage("discovery");
         }
-        navigate("match");
+        showNotice("It's a match!");
       } else {
         if (page === "discovery") advanceProfile();
         showNotice("Like sent.");
@@ -4035,74 +4035,6 @@ export default function App() {
             )}
           </div>
           <BottomNavigation page="discovery" navigate={navigate} unreadCount={unreadMessageCount} crushCount={unseenLikeCount} userPhotoURL={authUser?.photoURL || ""} userName={profileDisplayName} />
-        </div>
-      </>
-    );
-  } else if (page === "match") {
-    content = (
-      <>
-        <main className="page-scroll match-scroll">
-          <section className="page-content match-content">
-            <button className="icon-button match-close" onClick={() => navigate(viewedProfile ? profileReturnPage : "discovery")} aria-label="Close">
-              <X size={21} />
-            </button>
-            <div className="match-art">
-              <div className="match-orbit orbit-outer">
-                <div className="match-orbit orbit-inner">
-                  <Heart size={73} fill="currentColor" strokeWidth={1.5} />
-                </div>
-              </div>
-              <Sparkles className="match-sparkle spark-a" size={27} />
-              <Sparkles className="match-sparkle spark-b" size={19} />
-              <span className="match-confetti confetti-a">✦</span>
-              <span className="match-confetti confetti-b">✧</span>
-            </div>
-            <p className="eyebrow">LOOK AT YOU TWO</p>
-            <h1 className="match-title">It’s a Crush!</h1>
-            <p className="match-subtitle">You and {detailProfile.name} liked each other.</p>
-            <div className="match-avatars">
-              <button
-                className="match-avatar-link"
-                type="button"
-                onClick={() => showUserProfile({ id: authUser?.uid, name: profileDisplayName, photoURL: authUser?.photoURL })}
-                aria-label="View your profile"
-              >
-                <img src={photos[1]} alt="Your profile" />
-              </button>
-              <span><Heart size={20} fill="currentColor" /></span>
-              <button
-                className="match-avatar-link"
-                type="button"
-                onClick={() => showUserProfile(detailProfile)}
-                aria-label={`View ${detailProfile.name}'s profile`}
-              >
-                {detailProfile.photoURL || detailProfile.photo ? (
-                  <img
-                    src={detailProfile.photoURL || detailProfile.photo}
-                    alt={detailProfile.name}
-                  />
-                ) : (
-                  <span className="match-profile-avatar-fallback">
-                    {detailProfile.name.charAt(0).toUpperCase()}
-                  </span>
-                )}
-              </button>
-            </div>
-            <div className="match-note">That’s the start of something cute.</div>
-          </section>
-        </main>
-        <div className="sticky-actions match-actions">
-          <button
-            className="button button-primary"
-            onClick={() => messageDiscoveryProfile(detailProfile)}
-            disabled={chatBusy || !detailProfile.id}
-          >
-            <MessageCircle size={18} fill="currentColor" />
-            {chatBusy ? "Opening chat…" : "Send a Message"}
-          </button>
-          <button className="button button-quiet" onClick={() => navigate(viewedProfile ? profileReturnPage : "discovery")}>
-            Keep Browsing
-          </button>
         </div>
       </>
     );
