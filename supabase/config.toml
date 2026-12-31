@@ -1,5 +1,8 @@
 [functions.delete-conversation]
 verify_jwt = false
 
+[functions.delete-account]
+verify_jwt = false
+
 [functions.cleanup-expired-content]
 verify_jwt = false

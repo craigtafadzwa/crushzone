@@ -131,8 +131,13 @@ export async function getIdToken() {
   return data.session?.access_token || null;
 }
 
-export async function deleteUser() {
-  throw new Error("Account deletion is temporarily unavailable. Configure the Supabase account-deletion function first.");
+export async function deleteUser(_user) {
+  if (!supabaseConfigured || !supabase) {
+    throw new Error("Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env.local.");
+  }
+  const { error } = await supabase.functions.invoke("delete-account");
+  if (error) throw error;
+  currentUser = null;
 }
 
 export async function signOut() {

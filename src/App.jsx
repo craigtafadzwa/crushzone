@@ -313,6 +313,16 @@ const interestOptions = [
   "Books",
   "Hiking",
   "Pets",
+  "Gaming",
+  "Photography",
+  "Tech",
+  "Fashion",
+  "Cooking",
+  "Yoga",
+  "Dance",
+  "Writing",
+  "Music",
+  "Reading",
 ];
 
 const chatAttachmentTypes = new Set([
@@ -3553,6 +3563,34 @@ export default function App() {
             <h1 className="page-title">Let’s get to know you</h1>
             <p className="page-subtitle">A few little things help us find your people.</p>
 
+            <div className="onboarding-photo">
+              <div className="onboarding-photo-preview">
+                {authUser?.photoURL ? (
+                  <ProfileImage src={authUser.photoURL} alt="Profile picture" />
+                ) : (
+                  <span className="onboarding-photo-fallback">{name ? name.charAt(0).toUpperCase() : "?"}</span>
+                )}
+                <button
+                  type="button"
+                  className="onboarding-photo-camera"
+                  onClick={() => profilePhotoInput.current?.click()}
+                  disabled={profilePhotoBusy}
+                  aria-label="Choose profile picture"
+                >
+                  <Camera size={16} />
+                </button>
+              </div>
+              <p className="onboarding-photo-hint">Add a photo so people recognize you.</p>
+              <input
+                ref={profilePhotoInput}
+                className="visually-hidden"
+                type="file"
+                accept="image/*"
+                onChange={uploadProfilePhoto}
+                aria-label="Choose a profile picture"
+              />
+            </div>
+
             <label className="field-label" htmlFor="your-name">Your name</label>
             <input
               id="your-name"
@@ -6059,6 +6097,19 @@ export default function App() {
                   {currentFullscreen?.userName || "CrushZone member"}
                 </span>
               </button>
+              {currentFullscreen?.ownerId && currentFullscreen.ownerId !== authUser?.uid && (
+                <button
+                  className={`shorts-follow-button ${followingIds.has(currentFullscreen.ownerId) ? "following" : ""}`}
+                  type="button"
+                  onClick={() => toggleFollow(currentFullscreen.ownerId)}
+                  disabled={followBusyId === currentFullscreen.ownerId}
+                  aria-pressed={followingIds.has(currentFullscreen.ownerId)}
+                >
+                  {followBusyId === currentFullscreen.ownerId
+                    ? "Saving…"
+                    : followingIds.has(currentFullscreen.ownerId) ? "Following" : "Follow"}
+                </button>
+              )}
               <button
                 className="shorts-fullscreen-close"
                 type="button"

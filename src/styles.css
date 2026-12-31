@@ -4918,11 +4918,17 @@ body:has(.app-shell.discovery-home) {
 }
 
 .setting-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 600;
 }
 
 .setting-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 9px;
 }
@@ -6169,6 +6175,29 @@ body:has(.app-shell.discovery-home) {
     width: 34px;
     height: 34px;
   }
+
+  .app-bottom {
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  }
+
+  .bottom-nav {
+    min-height: 56px;
+    padding: 3px 4px;
+  }
+
+  .app-theme .nav-item {
+    padding: 3px 1px;
+    gap: 1px;
+  }
+
+  .app-theme .nav-item span {
+    font-size: 8px;
+  }
+
+  .nav-unread-count {
+    top: -4px;
+    right: -6px;
+  }
 }
 
 @media (min-width: 700px) {
@@ -6221,3 +6250,7 @@ body:has(.app-shell.discovery-home) {
     margin-bottom: 0;
   }
 }
+
+/* Responsive: avoid overlaps on small devices */
+@media (max-width: 360px) { .page-content { padding: 14px 16px 22px; } .discovery-toolbar { gap: 6px; } .bottom-nav { min-height: 58px; } }
+@media (min-width: 768px) { .app-shell { width: min(100%, 480px); } }
