@@ -55,9 +55,10 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   width: min(100%, 430px);
+  height: 100vh;
   height: 100dvh;
-  min-height: 620px;
-  margin: 0 auto;
+  min-height: 0;
+  max-height: 100dvh;
   overflow: hidden;
   color: var(--ink);
   background: var(--bg);
@@ -1153,6 +1154,18 @@ p {
   width: 39px;
   height: 39px;
   border-radius: 50%;
+  background: rgba(15, 15, 20, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.shorts-upload-button {
+  background: linear-gradient(135deg, #ff3f94, #ff6c85);
+  box-shadow: 0 2px 8px rgba(255, 63, 148, 0.4);
+}
+
+.shorts-upload-button:hover {
+  background: linear-gradient(135deg, #ff2a84, #ff5575);
+  box-shadow: 0 2px 12px rgba(255, 63, 148, 0.6);
 }
 
 .shorts-play-button {
@@ -1189,6 +1202,7 @@ p {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   margin-bottom: 9px;
 }
 
@@ -1196,6 +1210,8 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: calc(100% - 90px);
   padding: 0;
   border: 0;
   color: inherit;
@@ -1216,9 +1232,13 @@ p {
 }
 
 .shorts-creator-name {
+  min-width: 0;
+  overflow: hidden;
   color: white;
   font-size: 12px;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-decoration: none;
 }
 
@@ -1227,38 +1247,58 @@ p {
 }
 
 .shorts-follow-button {
+  flex: none;
   min-width: 78px;
   min-height: 26px;
   padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 1px solid transparent;
   border-radius: 18px;
   color: white;
-  background: transparent;
+  background: linear-gradient(135deg, #ff3f94, #ff6c85);
+  backdrop-filter: blur(6px);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .shorts-follow-button:hover:not(.following):not(:disabled) {
-  background: rgba(255, 255, 255, 0.15);
+  background: linear-gradient(135deg, #ff2a84, #ff5575);
+  box-shadow: 0 2px 8px rgba(255, 63, 148, 0.4);
 }
 
 .shorts-follow-button.following {
   color: white;
-  background: linear-gradient(135deg, #ff3f94, #ff6c85);
+  background: linear-gradient(135deg, #ff2a84, #ff5575);
   border-color: transparent;
   box-shadow: 0 2px 8px rgba(255, 63, 148, 0.4);
 }
 
 .shorts-follow-button.following:hover:not(:disabled) {
-  background: linear-gradient(135deg, #ff2a84, #ff5575);
+  background: linear-gradient(135deg, #e61e6f, #ff3f94);
   box-shadow: 0 2px 12px rgba(255, 63, 148, 0.6);
 }
 
 .shorts-follow-button:disabled {
   cursor: wait;
   opacity: 0.65;
+}
+
+.shorts-own-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 78px;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 18px;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.24);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .creator-follow {
@@ -1768,6 +1808,8 @@ p {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: calc(100% - 150px);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1794,8 +1836,12 @@ p {
 }
 
 .shorts-fullscreen-creator-name {
+  min-width: 0;
+  overflow: hidden;
   font-size: 14px;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .shorts-fullscreen-close {
@@ -1985,7 +2031,12 @@ p {
 }
 
 .discovery-home .page-scroll {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
   overflow-x: hidden;
+  overscroll-behavior: none;
   scrollbar-width: none;
 }
 
@@ -2003,9 +2054,13 @@ body:has(.app-shell.discovery-home) {
 
 .discovery-home .discovery-content {
   display: flex;
-  min-height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
   flex-direction: column;
   gap: clamp(7px, 1.1dvh, 11px);
+  overflow: hidden;
+  overflow-x: hidden;
   padding:
     calc(clamp(8px, 1.4dvh, 14px) + env(safe-area-inset-top))
     max(clamp(12px, 3.8vw, 18px), env(safe-area-inset-right))
@@ -2016,6 +2071,11 @@ body:has(.app-shell.discovery-home) {
 /* Keep top sections compact while letting the Daily Crush card expand cleanly to fill available height. */
 .discovery-home .discovery-content > * {
   flex-shrink: 0;
+}
+
+.discovery-home .discovery-content > .discovery-card,
+.discovery-home .discovery-content > .discovery-empty {
+  flex-shrink: 1;
 }
 
 .discovery-home .discovery-toolbar {
@@ -2384,7 +2444,8 @@ body:has(.app-shell.discovery-home) {
 }
 
 .discovery-home .discovery-empty {
-  min-height: 220px;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 28px 18px;
   border: 1px solid var(--glass-border);
   border-radius: 24px;
@@ -2399,7 +2460,7 @@ body:has(.app-shell.discovery-home) {
 .discovery-home .discovery-card {
   position: relative;
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
   padding: 0;
@@ -2422,7 +2483,7 @@ body:has(.app-shell.discovery-home) {
   position: relative;
   width: 100%;
   flex: 1 1 auto;
-  min-height: clamp(240px, 36dvh, 380px);
+  min-height: 0;
   max-height: 440px;
   overflow: hidden;
   border-radius: 24px;
@@ -6204,7 +6265,7 @@ body:has(.app-shell.discovery-home) {
   .app-shell {
     width: min(100%, 440px);
     height: min(920px, calc(100dvh - 36px));
-    min-height: 680px;
+    min-height: 0;
     margin: 18px auto;
     border: 7px solid #22212a;
     border-radius: 34px;
@@ -6225,22 +6286,18 @@ body:has(.app-shell.discovery-home) {
 }
 
 @media (max-height: 740px) {
-  .app-shell {
-    min-height: 100dvh;
-  }
-
   .landing-photo {
     height: 290px;
   }
 
   .discovery-home .discovery-content {
-    gap: 8px;
+    gap: 7px;
     padding-top: calc(8px + env(safe-area-inset-top));
-    padding-bottom: 12px;
+    padding-bottom: 10px;
   }
 
   .discovery-home .discovery-media-frame {
-    min-height: 240px;
+    min-height: 0;
     max-height: 360px;
   }
 
@@ -6251,6 +6308,315 @@ body:has(.app-shell.discovery-home) {
   }
 }
 
+@media (min-height: 741px) {
+  .discovery-home .discovery-media-frame {
+    min-height: clamp(260px, 40dvh, 420px);
+  }
+}
+
+/* Compact mode for short viewports: keep every section visible without scrolling. */
+@media (max-height: 560px) {
+  .discovery-home .discovery-content {
+    gap: 5px;
+    padding-top: calc(6px + env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+
+  .discovery-home .discovery-toolbar {
+    gap: 4px;
+  }
+
+  .discovery-home .discovery-heading h1 {
+    font-size: 21px;
+  }
+
+  .discovery-home .discovery-logo {
+    width: 31px;
+    height: 31px;
+  }
+
+  .discovery-home :is(.discovery-search-toggle, .notification-button, .discovery-settings-button) {
+    width: 32px;
+    height: 32px;
+  }
+
+  .discovery-home .discovery-tagline-row {
+    margin-top: 0;
+  }
+
+  .discovery-home .discovery-tagline {
+    font-size: 12px;
+  }
+
+  .discovery-home .discovery-members {
+    padding: 6px 10px;
+    border-radius: 16px;
+  }
+
+  .discovery-home .discovery-member-list {
+    margin-top: 5px;
+  }
+
+  .discovery-home .discovery-member-avatar-wrap {
+    width: 36px;
+    height: 36px;
+  }
+
+  .discovery-home .discovery-member-label {
+    font-size: 10px;
+  }
+
+  .discovery-home .discovery-likes-link {
+    gap: 8px;
+    padding: 7px 10px;
+  }
+
+  .discovery-home .discovery-likes-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .discovery-home .discovery-likes-copy strong {
+    font-size: 13px;
+  }
+
+  .discovery-home .discovery-likes-copy small {
+    font-size: 10px;
+  }
+
+  .discovery-home .discovery-likes-view {
+    padding: 6px 12px;
+    font-size: 11.5px;
+  }
+
+  .discovery-home .discovery-feature-heading {
+    margin: 0;
+  }
+
+  .discovery-home .discovery-feature-heading h2 {
+    font-size: 15px;
+  }
+
+  .discovery-home .discovery-actions {
+    gap: 8px;
+    padding: 7px 10px;
+  }
+
+  .discovery-home .round-action {
+    width: 42px;
+    height: 42px;
+  }
+
+  .discovery-home .like-action {
+    height: 42px;
+    font-size: 14px;
+  }
+
+  .discovery-home .discovery-media-frame {
+    min-height: 0;
+  }
+
+  .discovery-home .profile-summary {
+    padding: 7px 10px;
+    border-radius: 14px;
+  }
+
+  .discovery-home .profile-heading h2 {
+    font-size: 16px;
+  }
+
+  .discovery-home .profile-heading p {
+    margin-top: 1px;
+    font-size: 10.5px;
+  }
+
+  .discovery-home .profile-meta {
+    gap: 4px;
+    margin-top: 5px;
+  }
+
+  .discovery-home .tag-mini {
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+}
+
+/* Very short landscape screens: compress further while keeping the full hierarchy. */
+@media (max-height: 430px) {
+  .discovery-home .discovery-content {
+    gap: 4px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .discovery-home .discovery-heading h1 {
+    font-size: 19px;
+  }
+
+  .discovery-home .discovery-logo {
+    width: 28px;
+    height: 28px;
+  }
+
+  .discovery-home :is(.discovery-search-toggle, .notification-button, .discovery-settings-button) {
+    width: 29px;
+    height: 29px;
+  }
+
+  .discovery-home .discovery-tagline {
+    font-size: 11px;
+  }
+
+  .discovery-home .discovery-members {
+    padding: 4px 8px;
+  }
+
+  .discovery-home .discovery-member-avatar-wrap {
+    width: 30px;
+    height: 30px;
+  }
+
+  .discovery-home .discovery-member-label {
+    font-size: 9px;
+  }
+
+  .discovery-home .discovery-likes-link {
+    padding: 5px 8px;
+  }
+
+  .discovery-home .discovery-likes-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .discovery-home .discovery-likes-copy strong {
+    font-size: 12px;
+  }
+
+  .discovery-home .discovery-likes-copy small {
+    font-size: 9.5px;
+  }
+
+  .discovery-home .discovery-likes-view {
+    padding: 5px 10px;
+    font-size: 10.5px;
+  }
+
+  .discovery-home .discovery-feature-heading h2 {
+    font-size: 13.5px;
+  }
+
+  .discovery-home .discovery-actions {
+    gap: 6px;
+    padding: 5px 8px;
+  }
+
+  .discovery-home .round-action {
+    width: 38px;
+    height: 38px;
+  }
+
+  .discovery-home .like-action {
+    height: 38px;
+    font-size: 13px;
+  }
+
+  .discovery-home .profile-summary {
+    padding: 4px 8px;
+  }
+
+  .discovery-home .profile-heading h2 {
+    font-size: 14px;
+  }
+
+  .discovery-home .profile-heading p {
+    font-size: 9.5px;
+  }
+
+  .discovery-home .profile-meta {
+    margin-top: 3px;
+  }
+
+  .discovery-home .tag-mini {
+    padding: 2px 6px;
+    font-size: 9px;
+  }
+}
+
+@media (min-width: 700px) and (min-height: 501px) {
+  body:has(.app-shell.discovery-home) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 18px;
+    box-sizing: border-box;
+  }
+
+  .app-shell.discovery-home {
+    margin: 0;
+  }
+}
+
+@media (max-height: 500px) {
+  body:has(.app-shell.discovery-home) {
+    display: block;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .app-shell,
+  .app-shell.discovery-home {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
 /* Responsive: avoid overlaps on small devices */
 @media (max-width: 360px) { .page-content { padding: 14px 16px 22px; } .discovery-toolbar { gap: 6px; } .bottom-nav { min-height: 58px; } }
 @media (min-width: 768px) { .app-shell { width: min(100%, 480px); } }
+.shorts-share-options {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.shorts-share-options .button {
+  flex: 1;
+}
+
+.shorts-share-conversations {
+  padding: 0 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shorts-share-conversations h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.shorts-share-conversation {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.24);
+  color: white;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shorts-share-conversation:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}

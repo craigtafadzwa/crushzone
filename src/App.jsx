@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -385,8 +385,8 @@ function getAuthErrorMessage(error) {
     "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
     "auth/network-request-failed": "Network error. Check your connection and try again.",
     "auth/popup-blocked": "Your browser blocked the sign-in popup. Allow popups and try again.",
-    "auth/operation-not-allowed": "This sign-in method is disabled. Enable it under Firebase Console → Authentication → Sign-in method.",
-    "auth/configuration-not-found": "Firebase Authentication is not configured for this project. Set it up in Firebase Console → Authentication, then enable Email/Password.",
+    "auth/operation-not-allowed": "This sign-in method is disabled. Enable it under Firebase Console â†’ Authentication â†’ Sign-in method.",
+    "auth/configuration-not-found": "Firebase Authentication is not configured for this project. Set it up in Firebase Console â†’ Authentication, then enable Email/Password.",
     "auth/unauthorized-domain": "This site domain is not authorized in Firebase Authentication settings.",
     "auth/api-key-not-valid": "The Firebase web API key is invalid. Check your Firebase app config.",
     "auth/invalid-api-key": "The Firebase web API key is invalid. Check your Firebase app config and API key restrictions.",
@@ -396,7 +396,7 @@ function getAuthErrorMessage(error) {
   };
   if (messages[error?.code]) return messages[error.code];
   if (error?.error_code === "validation_failed" && error?.msg?.includes("Unsupported provider")) {
-    return "Google sign-in is not enabled. Enable Google under Supabase Authentication → Providers.";
+    return "Google sign-in is not enabled. Enable Google under Supabase Authentication â†’ Providers.";
   }
   if (error?.code === "invalid_credentials") {
     return "The email or password is incorrect.";
@@ -691,7 +691,7 @@ export default function App() {
   const [editingMessageId, setEditingMessageId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [messageActionMenuId, setMessageActionMenuId] = useState("");
-  // 🚫 removed duplicate reply state
+  // ðŸš« removed duplicate reply state
   const [replyingTo, setReplyingTo] = useState(null);
   const [forwardingMessage, setForwardingMessage] = useState(null);
   const [showChatMenu, setShowChatMenu] = useState(false);
@@ -713,6 +713,9 @@ export default function App() {
   const [chatPartnerPhotoURL, setChatPartnerPhotoURL] = useState("");
   const [showChatPhotoViewer, setShowChatPhotoViewer] = useState(false);
   const [shortVideos, setShortVideos] = useState([]);
+  const [shortShareOpen, setShortShareOpen] = useState(false);
+  const [shortShareVideo, setShortShareVideo] = useState(null);
+  const [shortShareBusy, setShortShareBusy] = useState(false);
   const [profileShorts, setProfileShorts] = useState([]);
   const [profileShortsLoading, setProfileShortsLoading] = useState(false);
   const [profileShortsError, setProfileShortsError] = useState("");
@@ -806,9 +809,9 @@ export default function App() {
     : recommendableProfiles;
   const searchStatus = hasSearchQuery
     ? discoverySearchLoading
-      ? "Searching members…"
+      ? "Searching membersâ€¦"
       : discoverySearchLocal
-        ? "Searching loaded profiles…"
+        ? "Searching loaded profilesâ€¦"
         : `${matchingProfiles.length} result${matchingProfiles.length === 1 ? "" : "s"}`
     : "";
   const currentProfile = matchingProfiles.length
@@ -910,6 +913,7 @@ export default function App() {
 
   useEffect(() => {
     if (page !== "shorts") return undefined;
+    setRelationshipError("");
     if (!supabaseConfigured || !supabase) {
       setShortVideos([]);
       setShortsError("Supabase is not configured. Add its URL and publishable key.");
@@ -972,7 +976,7 @@ export default function App() {
       saveShortLikes(shortLikes);
     } catch (error) {
       console.warn("Could not save local Shorts likes.", error);
-      setNotice("Your Shorts likes couldn’t be saved on this device.");
+      setNotice("Your Shorts likes couldnâ€™t be saved on this device.");
     }
   }, [shortLikes]);
 
@@ -1563,7 +1567,7 @@ export default function App() {
     if (
       !supabase ||
       !authUser?.uid ||
-      !["profile", "followers", "matches", "detail"].includes(page)
+      !["profile", "followers", "matches", "detail", "shorts"].includes(page)
     ) {
       return undefined;
     }
@@ -2204,7 +2208,7 @@ export default function App() {
     } catch (error) {
       console.error("Could not upload the profile picture.", error);
       showNotice(
-        error?.message || "Couldn’t upload your picture. Check Supabase Storage setup and try again.",
+        error?.message || "Couldnâ€™t upload your picture. Check Supabase Storage setup and try again.",
       );
     } finally {
       setProfilePhotoBusy(false);
@@ -2240,7 +2244,7 @@ export default function App() {
     } catch (error) {
       console.error("Could not remove the profile picture.", error);
       showNotice(
-        "Couldn’t fully remove your picture. Check your connection and try again.",
+        "Couldnâ€™t fully remove your picture. Check your connection and try again.",
       );
     } finally {
       setProfilePhotoBusy(false);
@@ -2527,7 +2531,7 @@ export default function App() {
       return;
     }
     if (targetId === authUser.uid) {
-      setRelationshipError("You can’t follow your own account.");
+      setRelationshipError("You canâ€™t follow your own account.");
       return;
     }
 
@@ -2914,11 +2918,11 @@ export default function App() {
       return;
     }
     if (!isValidUsername(cleanUsername)) {
-      setAuthError("Username must be 3–20 characters using letters, numbers, or underscores.");
+      setAuthError("Username must be 3â€“20 characters using letters, numbers, or underscores.");
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
-      setAuthError("Enter a valid email address. We’ll send a verification link before you can continue.");
+      setAuthError("Enter a valid email address. Weâ€™ll send a verification link before you can continue.");
       return;
     }
     if (password.length < 8) {
@@ -2926,7 +2930,7 @@ export default function App() {
       return;
     }
     if (password !== confirmPassword) {
-      setAuthError("Your passwords don’t match.");
+      setAuthError("Your passwords donâ€™t match.");
       return;
     }
     setAuthBusy(true);
@@ -3040,7 +3044,7 @@ export default function App() {
     setAuthError("");
     const cleanUsername = username.trim();
     if (!isValidUsername(cleanUsername)) {
-      setAuthError("Username must be 3–20 characters using letters, numbers, or underscores.");
+      setAuthError("Username must be 3â€“20 characters using letters, numbers, or underscores.");
       return;
     }
     if (!auth?.currentUser) {
@@ -3167,7 +3171,7 @@ export default function App() {
     if (!video) return;
     if (video.paused) {
       video.play().then(() => setShortPaused(false)).catch(() => {
-        showNotice("This short couldn’t play. Check your connection and try again.");
+        showNotice("This short couldnâ€™t play. Check your connection and try again.");
       });
     } else {
       video.pause();
@@ -3243,21 +3247,99 @@ export default function App() {
       }
     });
   }, [fullscreenVideos, fullscreenIndex]);
-  const shareShort = async () => {
-    if (!navigator.share) {
-      showNotice("Sharing isn’t available in this browser yet.");
-      return;
-    }
+  const openShortShare = (video) => {
+    if (!video) return;
+    setShortShareVideo(video);
+    setShortShareOpen(true);
+  };
+
+  const closeShortShare = () => {
+    setShortShareOpen(false);
+    setShortShareVideo(null);
+    setShortShareBusy(false);
+  };
+
+  const shareShortToConversation = async (conversation) => {
+    if (!supabase || !authUser?.uid || !shortShareVideo) return;
+    setShortShareBusy(true);
+    let uploadedPath;
     try {
-      await navigator.share({
-        title: "CrushZone SHORTS",
-        text: "Check out this short on CrushZone.",
-        url: window.location.href,
+      const messageId = crypto.randomUUID();
+      const response = await fetch(shortShareVideo.src);
+      const blob = await response.blob();
+      const file = new File([blob], `${shortShareVideo.id || "short"}.mp4`, { type: blob.type || "video/mp4" });
+      const extension = file.type === "video/webm" ? "webm" : file.type === "video/quicktime" ? "mov" : "mp4";
+      const path = `${conversation.id}/${messageId}/${authUser.uid}/file.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from("chat-attachments")
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+      uploadedPath = path;
+      const attachment = { name: file.name, contentType: file.type, size: file.size, path };
+      const text = shortShareVideo.caption || `Shared a Short by ${shortShareVideo.userName || "CrushZone member"}.`;
+      const { error } = await supabase.rpc("send_chat_message", {
+        message_id: messageId,
+        conversation_id: conversation.id,
+        message_text: text,
+        message_attachment: attachment,
+        message_summary: text,
+        message_reply_to_id: null,
       });
+      if (error) throw error;
+      showNotice("Short sent.");
+      closeShortShare();
+    } catch (error) {
+      if (uploadedPath) {
+        try {
+          await supabase.storage.from("chat-attachments").remove([uploadedPath]);
+        } catch (cleanupError) {
+          console.error("Could not clean up an unsent chat attachment.", cleanupError);
+        }
+      }
+      showNotice("This short couldnâ€™t be sent.");
+    } finally {
+      setShortShareBusy(false);
+    }
+  };
+
+  const shareShortExternally = async () => {
+    if (!shortShareVideo) return;
+    try {
+      const response = await fetch(shortShareVideo.src);
+      const blob = await response.blob();
+      const file = new File([blob], "short.mp4", { type: blob.type || "video/mp4" });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: "CrushZone Short", text: "Check out this short on CrushZone.", files: [file] });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: "CrushZone Short", text: "Check out this short on CrushZone.", url: shortShareVideo.src });
+        return;
+      }
+      showNotice("Sharing isnâ€™t available in this browser yet.");
     } catch (error) {
       if (error?.name !== "AbortError") {
-        showNotice("This short couldn’t be shared.");
+        showNotice("This short couldnâ€™t be shared.");
       }
+    }
+  };
+
+  const saveShortToGallery = async () => {
+    if (!shortShareVideo) return;
+    try {
+      const response = await fetch(shortShareVideo.src);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "short.mp4";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showNotice("Saved to gallery.");
+    } catch (error) {
+      showNotice("This short couldnâ€™t be saved.");
     }
   };
 
@@ -3283,7 +3365,7 @@ export default function App() {
             <h1 className="page-title">{signingUp ? "Create your account" : "Sign in"}</h1>
             <p className="page-subtitle">
               {signingUp
-                ? "Add a username and a real email address. We’ll verify your email before you get started."
+                ? "Add a username and a real email address. Weâ€™ll verify your email before you get started."
                 : "Sign in with the email address linked to your account."}
             </p>
             {!firebaseConfigured && (
@@ -3389,7 +3471,7 @@ export default function App() {
                 type="submit"
                 disabled={authBusy || !firebaseConfigured}
               >
-                {authBusy ? "Please wait…" : signingUp ? "Create Account" : "Sign In"}
+                {authBusy ? "Please waitâ€¦" : signingUp ? "Create Account" : "Sign In"}
               </button>
             </form>
             <div className="auth-divider"><span />or continue with<span /></div>
@@ -3448,9 +3530,9 @@ export default function App() {
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
               />
-              <p className="field-hint">3–20 letters, numbers, or underscores.</p>
+              <p className="field-hint">3â€“20 letters, numbers, or underscores.</p>
               <button className="button button-primary auth-submit" disabled={authBusy}>
-                {authBusy ? "Please wait…" : "Continue"}
+                {authBusy ? "Please waitâ€¦" : "Continue"}
               </button>
             </form>
           </section>
@@ -3477,7 +3559,7 @@ export default function App() {
               onClick={handleCheckVerification}
               disabled={authBusy}
             >
-              {authBusy ? "Checking…" : "I’ve verified my email"}
+              {authBusy ? "Checkingâ€¦" : "Iâ€™ve verified my email"}
             </button>
             <button
               className="button button-quiet resend-button"
@@ -3486,7 +3568,7 @@ export default function App() {
             >
               {verificationResendAt > Date.now() ? "Verification email sent" : "Resend verification email"}
             </button>
-            <p className="verify-hint">Check your spam folder if it’s not in your inbox.</p>
+            <p className="verify-hint">Check your spam folder if itâ€™s not in your inbox.</p>
             <button className="text-button auth-back" onClick={handleSignOut}>
               Use a different account
             </button>
@@ -3511,8 +3593,8 @@ export default function App() {
                 <Heart size={15} fill="currentColor" />
                 <span>Your next great story starts here</span>
               </div>
-              <span className="photo-sparkle sparkle-one">✦</span>
-              <span className="photo-sparkle sparkle-two">✦</span>
+              <span className="photo-sparkle sparkle-one">âœ¦</span>
+              <span className="photo-sparkle sparkle-two">âœ¦</span>
             </div>
             <p className="eyebrow">GOOD PEOPLE. REAL SPARKS.</p>
             <h1>
@@ -3560,7 +3642,7 @@ export default function App() {
               <ArrowLeft size={21} />
             </button>
             <div className="step-count">A LITTLE ABOUT YOU <span>01 / 03</span></div>
-            <h1 className="page-title">Let’s get to know you</h1>
+            <h1 className="page-title">Letâ€™s get to know you</h1>
             <p className="page-subtitle">A few little things help us find your people.</p>
 
             <div className="onboarding-photo">
@@ -3816,11 +3898,11 @@ export default function App() {
               <h2>Daily Crush For You</h2>
             </div>
             {discoveryLoading ? (
-              <div className="discovery-empty" role="status">Loading members…</div>
+              <div className="discovery-empty" role="status">Loading membersâ€¦</div>
             ) : discoveryError ? (
               <div className="discovery-empty" role="alert">{discoveryError}</div>
             ) : hasSearchQuery && discoverySearchLoading ? (
-              <div className="discovery-empty" role="status">Searching members…</div>
+              <div className="discovery-empty" role="status">Searching membersâ€¦</div>
             ) : matchingProfiles.length && currentProfile ? (
               <div className="discovery-card">
                 <div
@@ -3881,7 +3963,7 @@ export default function App() {
                           <p className="location-line">
                             <MapPin size={13} aria-hidden="true" />
                             <span>
-                              {[currentProfile.city, currentProfile.distance || "Nearby"].filter(Boolean).join(" • ")}
+                              {[currentProfile.city, currentProfile.distance || "Nearby"].filter(Boolean).join(" â€¢ ")}
                             </span>
                           </p>
                         </div>
@@ -3971,7 +4053,7 @@ export default function App() {
               </div>
               <div className="creator-channel-copy">
                 <h1>{detailProfile.name}{detailProfile.age ? `, ${detailProfile.age}` : ""}</h1>
-                <p>@{creatorHandle} <span>·</span> {profileShorts.length} Shorts</p>
+                <p>@{creatorHandle} <span>Â·</span> {profileShorts.length} Shorts</p>
               </div>
             </section>
             <div className="creator-channel-actions">
@@ -3992,7 +4074,7 @@ export default function App() {
                   aria-pressed={followingIds.has(detailProfile.id)}
                 >
                   {followBusyId === detailProfile.id
-                    ? "Saving…"
+                    ? "Savingâ€¦"
                     : followingIds.has(detailProfile.id) ? "Following" : "Follow"}
                 </button>
               )}
@@ -4039,7 +4121,7 @@ export default function App() {
                   )}
                 </header>
                 {profileShortsLoading ? (
-                  <p className="creator-content-status" role="status">Loading creator videos…</p>
+                  <p className="creator-content-status" role="status">Loading creator videosâ€¦</p>
                 ) : profileShortsError ? (
                   <p className="creator-content-status" role="alert">{profileShortsError}</p>
                 ) : visibleProfileShorts.length ? (
@@ -4074,7 +4156,7 @@ export default function App() {
                 onClick={() => messageDiscoveryProfile(detailProfile)}
                 disabled={chatBusy || !detailProfile.id}
               >
-                <MessageCircle size={17} /> {chatBusy ? "Opening chat…" : "Message"}
+                <MessageCircle size={17} /> {chatBusy ? "Opening chatâ€¦" : "Message"}
               </button>
               <button className="button button-pink" disabled={likeBusy || !detailProfile.id} onClick={() => likeProfile(detailProfile)}>
                 <Heart size={17} fill="currentColor" /> Like
@@ -4091,7 +4173,7 @@ export default function App() {
       <>
         <main className="page-scroll shorts-scroll" ref={shortFeedRef}>
           {shortsLoading && (
-            <div className="shorts-status" role="status">Loading Shorts…</div>
+            <div className="shorts-status" role="status">Loading Shortsâ€¦</div>
           )}
           {!shortsLoading && shortsError && (
             <div className="shorts-status" role="alert">
@@ -4158,7 +4240,7 @@ export default function App() {
                     <span>SHORTS</span>
                     <div className="shorts-topbar-actions">
                       <button
-                        className="shorts-icon-button"
+                        className="shorts-icon-button shorts-upload-button"
                         onClick={() => authUser?.emailVerified ? setShortUploadOpen(true) : openAuth("signin")}
                         aria-label="Upload a Short"
                         title="Upload a Short"
@@ -4202,7 +4284,7 @@ export default function App() {
                           {video.userName}
                           </span>
                         </button>
-                        {video.ownerId && video.ownerId !== authUser?.uid && (
+                        {video.ownerId && (
                           <button
                             className={`shorts-follow-button ${followingIds.has(video.ownerId) ? "following" : ""}`}
                             type="button"
@@ -4211,13 +4293,14 @@ export default function App() {
                             aria-pressed={followingIds.has(video.ownerId)}
                           >
                             {followBusyId === video.ownerId
-                              ? "Saving…"
+                              ? "Savingâ€¦"
                               : followingIds.has(video.ownerId) ? "Following" : "Follow"}
                           </button>
                         )}
                       </div>
                       <p>{video.caption || `Shared by ${video.userName}.`}</p>
                       <span className="shorts-audio">Shared on CrushZone</span>
+                      {relationshipError && <p className="auth-error" role="alert">{relationshipError}</p>}
                     </div>
                     <div className="shorts-actions">
                       <button
@@ -4253,7 +4336,7 @@ export default function App() {
                         <MessageCircle size={26} />
                         <span>{shortComments[video.id]?.length || 0}</span>
                       </button>
-                      <button className="shorts-action" onClick={shareShort} aria-label="Share video">
+                      <button className="shorts-action" onClick={() => openShortShare(video)} aria-label="Share video">
                         <Share2 size={25} />
                         <span>Share</span>
                       </button>
@@ -4368,7 +4451,7 @@ export default function App() {
                                     >
                                       {reply.authorName.charAt(0).toUpperCase()}
                                     </span>
-                                  )}
+)}
                                 </div>
                                 <div className="shorts-comment-reply-body">
                                   <div className="shorts-comment-header">
@@ -4395,7 +4478,7 @@ export default function App() {
                         <div className="shorts-comment-reply-input">
                           <textarea
                             className="shorts-comment-reply-textarea"
-                            placeholder="Write a reply…"
+                            placeholder="Write a replyâ€¦"
                             value={replyDraft}
                             onChange={(event) => setReplyDraft(event.target.value)}
                             rows={1}
@@ -4436,7 +4519,7 @@ export default function App() {
               </div>
               <textarea
                 className="shorts-comment-textarea"
-                placeholder="Add a comment…"
+                placeholder="Add a commentâ€¦"
                 value={commentDraft}
                 onChange={(event) => setCommentDraft(event.target.value)}
                 rows={1}
@@ -4699,7 +4782,7 @@ export default function App() {
                   {showArchivedChats
                     ? "Chats you archive will appear here."
                     : showUnreadOnly
-                      ? "You’re all caught up."
+                      ? "Youâ€™re all caught up."
                       : chatFilter
                         ? "Try a different name or message."
                         : "Visit Discover and message someone to start a conversation."}
@@ -4939,7 +5022,7 @@ export default function App() {
                       <div className={`message-meta ${isMine ? "mine" : "theirs"}`}>
                         <span className="message-time">
                           {formatChatTime(message.createdAt)}
-                          {message.editedAt ? " · edited" : ""}
+                          {message.editedAt ? " Â· edited" : ""}
                         </span>
                         {isMine && <span className="message-status">{messageStatus}</span>}
                       </div>
@@ -5128,7 +5211,7 @@ export default function App() {
           <section className="page-content likes-content">
             <h1 className="page-title">Likes You</h1>
             <p className="page-subtitle">Members who liked your profile.</p>
-            {likesLoading && <p role="status">Loading likes…</p>}
+            {likesLoading && <p role="status">Loading likesâ€¦</p>}
             {likesError && <p className="auth-error" role="alert">{likesError}</p>}
             {!likesLoading && !likesError && !incomingLikes.length && (
               <p>No likes yet.</p>
@@ -5262,7 +5345,7 @@ export default function App() {
                   disabled={profilePhotoBusy}
                 >
                   <ImagePlus size={16} />
-                  {profilePhotoBusy ? "Saving…" : authUser?.photoURL ? "Change photo" : "Add photo"}
+                  {profilePhotoBusy ? "Savingâ€¦" : authUser?.photoURL ? "Change photo" : "Add photo"}
                 </button>
                 {authUser?.photoURL && (
                   <button
@@ -5314,7 +5397,7 @@ export default function App() {
                     }}
                     aria-label={`View ${followers.length} followers`}
                   >
-                    <strong>{connectionsLoading ? "…" : followers.length}</strong>
+                    <strong>{connectionsLoading ? "â€¦" : followers.length}</strong>
                     <span>Followers</span>
                   </button>
                 </div>
@@ -5397,7 +5480,7 @@ export default function App() {
                 </div>
                 <h2 className="section-title preferences-title">Discovery preferences</h2>
                 <div className="preference-label">
-                  <span>Age range</span><strong>{ageRange[0]} – {ageRange[1]}</strong>
+                  <span>Age range</span><strong>{ageRange[0]} â€“ {ageRange[1]}</strong>
                 </div>
                 <div className="range-pair">
                   <input
@@ -5452,7 +5535,7 @@ export default function App() {
               </button>
               <div>
                 <h1 className="page-title">Matches</h1>
-                <p className="page-subtitle">People you’ve started a connection with.</p>
+                <p className="page-subtitle">People youâ€™ve started a connection with.</p>
               </div>
             </header>
             {chatError && <p className="auth-error" role="alert">{chatError}</p>}
@@ -5495,7 +5578,7 @@ export default function App() {
                           disabled={followBusyId === partnerId}
                         >
                           {followBusyId === partnerId
-                            ? "Saving…"
+                            ? "Savingâ€¦"
                             : isFollowing
                               ? "Unfollow"
                               : "Follow"}
@@ -5505,7 +5588,7 @@ export default function App() {
                           onClick={() => unmatch(conversation)}
                           disabled={unmatchBusyId === conversation.id}
                         >
-                          {unmatchBusyId === conversation.id ? "Unmatching…" : "Unmatch"}
+                          {unmatchBusyId === conversation.id ? "Unmatchingâ€¦" : "Unmatch"}
                         </button>
                       </div>
                     </article>
@@ -5564,7 +5647,7 @@ export default function App() {
             </div>
             {relationshipError && <p className="auth-error" role="alert">{relationshipError}</p>}
             {isConnectionListLoading ? (
-              <p className="connections-loading" role="status">Loading connections…</p>
+              <p className="connections-loading" role="status">Loading connectionsâ€¦</p>
             ) : connectionPeople.length ? (
               <div className="connection-list">
                 {connectionPeople.map((person) => {
@@ -5592,7 +5675,7 @@ export default function App() {
                         aria-pressed={isFollowing}
                       >
                         {followBusyId === person.id
-                          ? "Saving…"
+                          ? "Savingâ€¦"
                           : isFollowing
                             ? "Unfollow"
                             : connectionsTab === "followers"
@@ -5606,7 +5689,7 @@ export default function App() {
             ) : (
               <div className="connections-empty">
                 <UserRound size={25} />
-                <strong>{connectionsTab === "followers" ? "No followers yet" : "You’re not following anyone yet"}</strong>
+                <strong>{connectionsTab === "followers" ? "No followers yet" : "Youâ€™re not following anyone yet"}</strong>
                 <span>
                   {connectionsTab === "followers"
                     ? "People who follow you will appear here."
@@ -5646,7 +5729,7 @@ export default function App() {
               </div>
               <div className="setting-row">
                 <span className="setting-icon green-icon"><UserRound size={18} /></span>
-                <span className="setting-copy"><strong>Show online status</strong><small>Let matches know when you’re around</small></span>
+                <span className="setting-copy"><strong>Show online status</strong><small>Let matches know when youâ€™re around</small></span>
                 <button className={`toggle ${onlineStatus ? "on" : ""}`} onClick={() => setOnlineStatus(!onlineStatus)} aria-label="Toggle online status"><i /></button>
               </div>
             </div>
@@ -5657,9 +5740,9 @@ export default function App() {
                 <span className="setting-copy"><strong>Privacy & Safety</strong></span>
                 <ChevronRight size={18} />
               </button>
-              <button className="setting-link" onClick={() => showNotice("You haven’t blocked anyone.")}>
+              <button className="setting-link" onClick={() => showNotice("You havenâ€™t blocked anyone.")}>
                 <span className="setting-icon pink-icon"><X size={18} /></span>
-                <span className="setting-copy"><strong>Blocked contacts</strong><small>Manage people you’ve blocked</small></span>
+                <span className="setting-copy"><strong>Blocked contacts</strong><small>Manage people youâ€™ve blocked</small></span>
                 <ChevronRight size={18} />
               </button>
               <button className="setting-link" onClick={() => showNotice("Help is on the way.")}>
@@ -5684,7 +5767,7 @@ export default function App() {
                 <ChevronRight size={18} />
               </button>
             </div>
-            <p className="version-note">CrushZone · Version 1.0.0</p>
+            <p className="version-note">CrushZone Â· Version 1.0.0</p>
           </section>
         </main>
         <div className="app-bottom">
@@ -5834,7 +5917,7 @@ export default function App() {
                         <input
                           className="short-upload-queue-caption"
                           type="text"
-                          placeholder="Add a caption…"
+                          placeholder="Add a captionâ€¦"
                           maxLength={240}
                           value={item.caption}
                           disabled={shortUploadBusy}
@@ -5869,7 +5952,7 @@ export default function App() {
                 disabled={shortUploadBusy || shortUploadQueue.length === 0}
               >
                 {shortUploadBusy
-                  ? "Uploading…"
+                  ? "Uploadingâ€¦"
                   : shortUploadQueue.length === 1
                     ? "Preview & Post"
                     : `Post ${shortUploadQueue.length} Shorts`}
@@ -5939,7 +6022,7 @@ export default function App() {
                 type="submit"
                 disabled={storyBusy}
               >
-                {storyBusy ? "Uploading…" : "Share story"}
+                {storyBusy ? "Uploadingâ€¦" : "Share story"}
               </button>
             </form>
           </section>
@@ -6097,7 +6180,7 @@ export default function App() {
                   {currentFullscreen?.userName || "CrushZone member"}
                 </span>
               </button>
-              {currentFullscreen?.ownerId && currentFullscreen.ownerId !== authUser?.uid && (
+              {currentFullscreen?.ownerId && (
                 <button
                   className={`shorts-follow-button ${followingIds.has(currentFullscreen.ownerId) ? "following" : ""}`}
                   type="button"
@@ -6106,7 +6189,7 @@ export default function App() {
                   aria-pressed={followingIds.has(currentFullscreen.ownerId)}
                 >
                   {followBusyId === currentFullscreen.ownerId
-                    ? "Saving…"
+                    ? "Savingâ€¦"
                     : followingIds.has(currentFullscreen.ownerId) ? "Following" : "Follow"}
                 </button>
               )}
@@ -6151,7 +6234,7 @@ export default function App() {
                 <MessageCircle size={28} />
                 <span>{shortComments[currentFullscreen?.id]?.length || 0}</span>
               </button>
-              <button className="shorts-action" type="button" onClick={shareShort} aria-label="Share video">
+              <button className="shorts-action" type="button" onClick={() => openShortShare(currentFullscreen)} aria-label="Share video">
                 <Share2 size={28} />
                 <span>Share</span>
               </button>
@@ -6165,6 +6248,46 @@ export default function App() {
               {fullscreenIndex + 1} / {fullscreenVideos.length}
             </div>
           </div>
+        </div>
+      )}
+      {shortShareOpen && (
+        <div className="shorts-comments-backdrop" role="presentation" onClick={closeShortShare}>
+          <section className="shorts-comments-panel" role="dialog" aria-modal="true" aria-label="Share Short" onClick={(event) => event.stopPropagation()}>
+            <header className="shorts-comments-header">
+              <h2>Share Short</h2>
+              <button type="button" className="shorts-comments-close" onClick={closeShortShare} aria-label="Close share">
+                <X size={20} />
+              </button>
+            </header>
+            <div className="shorts-share-options">
+              <button type="button" className="button button-primary" onClick={shareShortExternally} disabled={shortShareBusy}>
+                Share via other apps
+              </button>
+              <button type="button" className="button button-outline" onClick={saveShortToGallery} disabled={shortShareBusy}>
+                Save to gallery
+              </button>
+            </div>
+            <div className="shorts-share-conversations">
+              <h3>Send to chat</h3>
+              {shortShareBusy && <p>Sending…</p>}
+              {!shortShareBusy && filteredConversations.length === 0 && <p>No conversations yet.</p>}
+              {filteredConversations.map((conversation) => {
+                const partnerId = conversation.members?.find((memberId) => memberId !== authUser?.uid);
+                const partnerName = conversation.usernames?.[partnerId] || "CrushZone member";
+                return (
+                  <button
+                    key={conversation.id}
+                    type="button"
+                    className="shorts-share-conversation"
+                    onClick={() => shareShortToConversation(conversation)}
+                    disabled={shortShareBusy}
+                  >
+                    {partnerName}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         </div>
       )}
       {showChatPhotoViewer && page === "chat" && (
@@ -6225,10 +6348,10 @@ export default function App() {
                     : call.callState === "active"
                       ? "Connected"
                       : call.callState === "requesting"
-                        ? "Requesting microphone and camera…"
+                        ? "Requesting microphone and cameraâ€¦"
                         : call.callState === "ringing"
-                          ? "Calling…"
-                          : "Connecting…"}
+                          ? "Callingâ€¦"
+                          : "Connectingâ€¦"}
                 </p>
               </div>
             </header>
